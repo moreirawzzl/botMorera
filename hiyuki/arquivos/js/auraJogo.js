@@ -3,8 +3,10 @@ const file=path.resolve(__dirname,'../../database/aura-jogo.json')
 function read(){return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}}
 function save(d){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)}
 const cooldown=5*60*1000
-function group(d,id){return d[id]||(d[id]={players:{}})}
-function player(g,id){return g.players[id]||(g.players[id]={score:1000,last:0})}
+const groupIds=new WeakMap();
+function reward(groupId,key,fallback){const n=globalThis.paneleiroCustomization?.(groupId)?.[key];return Number.isSafeInteger(n)&&n>=0&&n<=1000000?n:fallback;}
+function group(d,id){const g=d[id]||(d[id]={players:{}});groupIds.set(g,id);return g;}
+function player(g,id){return g.players[id]||(g.players[id]={score:reward(groupIds.get(g),'initialAura',1000),last:0})}
 function ranking(groupId,ids){const d=read(),g=group(d,groupId);const result=[...new Set(ids)].map(id=>({id,score:player(g,id).score}));save(d);return result.sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id))}
 function steal(groupId,attacker,target,now=Date.now()){
  if(attacker===target)return {error:'Você não pode roubar sua própria aura.'}
@@ -78,7 +80,7 @@ function daily(groupId,id,now=Date.now()){
  const d=read(),g=group(d,groupId),p=player(g,id)
  if(p.dailyDay===day)return {error:'Você já resgatou hoje! Volte amanhã, depois da meia-noite de Brasília.',streak:p.dailyStreak}
  const streak=p.dailyDay===yesterday?(p.dailyStreak||1)+1:1
- const amount=500+(streak-1)*100
+ const amount=reward(groupId,'dailyAura',500)+(streak-1)*100
  if(!Number.isSafeInteger(p.score+amount))return {error:'Limite de saldo atingido.'}
  p.score+=amount;p.dailyDay=day;p.dailyStreak=streak;save(d)
  return {amount,streak,score:p.score,next:amount+100}
@@ -94,7 +96,7 @@ const soloRewards={facil:100,dificil:500,impossivel:1500,master:6000}
 function currency(groupId){return globalThis.paneleiroCurrency?.(groupId)||read()[groupId]?.currency||'aura'}
 function setCurrency(groupId,name){name=String(name).trim().replace(/\s+/g,' ');if(!/^[\p{L}\p{N}][\p{L}\p{N} -]{1,23}$/u.test(name))return {error:'Nome inválido: use 2 a 24 letras, números, espaços ou hífen.'};const d=read(),g=group(d,groupId);g.currency=name;save(d);return {name}}
 function soloPrize(groupId,id,key,mode,now=Date.now()){
- const amount=soloRewards[mode];if(!amount||!key)return {error:'Prêmio inválido.'};
+ const amount=reward(groupId,mode,soloRewards[mode]);if(!Object.hasOwn(soloRewards,mode)||!key)return {error:'Prêmio inválido.'};
  const d=read(),g=group(d,groupId),p=player(g,id),prizes=g.soloPrizes||(g.soloPrizes={});
  if(Object.hasOwn(prizes,key))return prizes[key];
  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));

@@ -74,7 +74,7 @@ module.exports = {
   const {prefix,reply,commandManager,isDono,isAdm} = ctx
   const grupos = new Map(ordem.map(k=>[k,[]]))
   for(const c of commandManager.ObterTodosComandos()){
-   if(ctx.disabledCommands?.includes(c.name)||c.isAlias || c.name==='menu' || (typeof c.execute!=='function' && c.name!=='figaudio')) continue
+   if((ctx.brand?.customization?.permissions?.[c.name]==='admins'&&!isAdm)||ctx.disabledCommands?.includes(c.name)||c.isAlias || c.name==='menu' || (typeof c.execute!=='function' && c.name!=='figaudio')) continue
    if(c.category==='dono'&&!isDono || c.category==='admin'&&!isAdm) continue
    const cat = c.category==='cmds-aleatorios' ? (utilidades.has(c.name)?'utilidades':musicas.has(c.name)?'musicas':fig.has(c.name)?'fig':jogos.has(c.name)?'jogos':'geral') : c.category
    if(!grupos.has(cat)) grupos.set(cat,[])
@@ -90,7 +90,7 @@ module.exports = {
    commands.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))
    const lines=commands.flatMap(c=>{
     const desc=(descriptions[c.name]||c.description||'Comando do bot.').replace(/\.(?=[a-z]+\s)/g,prefix)
-    const aliases=Array.isArray(c.aliases)&&c.aliases.length?'\n│   Aliases: '+c.aliases.map(a=>prefix+a).join(', '):''
+    const names=[...(Array.isArray(c.aliases)?c.aliases:[]),...(ctx.brand?.customization?.aliases||[]).filter(a=>a.target===c.name).map(a=>a.name)];const aliases=names.length?'\n│   Atalhos: '+names.map(a=>prefix+a).join(', '):''
     return ['│ *'+prefix+c.name+(c.name==='figfrase'?' [estilo]':'')+'*','│   '+desc+aliases,'│']
    })
    if(commands.some(c=>c.name==='figfrase')) lines.push('│   branco • preto • neon • gold','│   vidro • transparente • piscar','│   arcoiris • glitch • neon animado')
@@ -100,6 +100,6 @@ module.exports = {
    image:ctx.brand?.image?Buffer.from(ctx.brand.image.split(',')[1],'base64'):mascoteMenu,
    caption:'*'+(ctx.brand?.name||'BOT PANELEIRO')+'*\n🟢 '+(ctx.brand?.description||'Online')+'  •  Prefixo: '+prefix
   },{quoted:ctx.info})
-  return reply(['📂 '+prefix+'menu figurinhas | musicas | utilidades | geral | jogos',...sections,'Base Hiyuki • MisheruModz'].join('\n\n'))
+  const custom=ctx.brand?.customization||{};const own=(custom.custom||[]).filter(x=>!commandManager.ObterComando(x.name));if(!filtro&&own.length)sections.push('╭─ *COMANDOS PERSONALIZADOS*\n'+own.map(x=>'│ '+prefix+x.name).join('\n')+'\n╰────────────');return reply([custom.menuTitle||'📂 '+prefix+'menu figurinhas | musicas | utilidades | geral | jogos',...sections,custom.menuFooter,custom.signature,'Base Hiyuki • MisheruModz'].filter(Boolean).join('\n\n'))
  }
 }

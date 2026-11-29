@@ -27,7 +27,7 @@ async function inspect(sock,m,text,brand){
  const matches=(p,list)=>[p.id,p.lid,p.phoneNumber].filter(Boolean).some(x=>list.includes(norm(x)))
  if(meta.participants.some(p=>p.admin&&matches(p,ids))||!meta.participants.some(p=>p.admin&&matches(p,self)))return false
  await sock.sendMessage(jid,{delete:m.key})
- if(link||a.length===7)await sock.sendMessage(jid,{text:link?'⚠️ Links não são permitidos neste grupo.':'⚠️ Evite enviar muitas mensagens seguidas.'},{quoted:m}).catch(()=>{})
+ if(link||a.length===7)await sock.sendMessage(jid,{text:link?(brand?.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.'):(brand?.customization?.floodWarning||'⚠️ Evite enviar muitas mensagens seguidas.')},{quoted:m}).catch(()=>{})
  return true
 }
 module.exports={configure,inspect}

@@ -24,6 +24,9 @@ let groupPolicies=new Map();
 export function applyGroupPolicies(policies){groupPolicies=new Map((Array.isArray(policies)?policies:[]).map(g=>[g.jid,g]));}
 export function groupBrand(jid){const b=groupPolicies.get(jid)?.brand;return b&&Object.keys(b).length?b:null;}
 globalThis.paneleiroCurrency=jid=>groupBrand(jid)?.currency;
+globalThis.paneleiroCustomization=jid=>groupBrand(jid)?.customization;
+const extra=jid=>groupBrand(jid)?.customization||{};
+export async function groupCommandAllowed(sock,info,name){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins')return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donoJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
 export function prefixo(jid) {
   const custom=groupBrand(jid)?.prefix;if(custom)return custom;
   return manager.ObterPrefixoGrupo(jid) || config().prefix
@@ -98,8 +101,13 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   const [token, ...args] = texto.slice(prefix.length).trim().split(/\s+/)
   if (!token) return
   const reply = text => sock.sendMessage(from, { text }, { quoted: info })
-  const plugin = manager.ObterComando(token.toLowerCase())
-  if (!plugin) return reply('Esse comando não existe animal, olha o .menu antes de falar merda')
+  const custom=extra(from),original=token.toLowerCase();
+  const existing=manager.ObterComando(original);
+  const alias=!existing&&custom.aliases?.find(x=>x.name===original);
+  const resolved=alias?.target||original;
+  const plugin=manager.ObterComando(resolved);
+  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key))return reply(own.reply);return reply(custom.unknownReply||'Comando não encontrado. Consulte '+prefix+'menu.');}
+  if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
   const isDono = await temPermissaoDono(sender, donoJid, sock, info.key)
@@ -108,8 +116,9 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   if (plugin.category === 'premium' && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
   const brand=groupBrand(from);
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
-  const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(token.toLowerCase()))?.name||token.toLowerCase()):plugin.name;
-  if(disabled.includes(canonical))return reply('Este comando está desativado pelo responsável do grupo.');
+  const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
+  if(!await groupCommandAllowed(sock,info,resolved))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
+  if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
   if (plugin.category === 'resenha' && !(brand?brand.resenha:manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
   const groupMembers = isGroup && (['admin','dono','menu'].includes(plugin.category) || ['menu','quote','frase','figfrase','device','regras'].includes(plugin.name)) ? (await sock.groupMetadata(from)).participants : []
@@ -123,11 +132,11 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
     const categorias = categoria ? [categoria] : manager.categories.filter(c => c !== 'menu' && (c !== 'admin' || isAdm) && (c !== 'dono' || isDono))
     const titulos = {'cmds-aleatorios':'🎮 ENTRETENIMENTO & MÍDIA',admin:'🛡️ ADMINISTRAÇÃO',dono:'👑 PROPRIETÁRIO',resenha:'😂 RESENHA',premium:'💎 PREMIUM',downloads:'📥 DOWNLOADS',efeitos:'✨ EFEITOS',midias:'🎨 MÍDIAS','inteligencia-ia':'🤖 IA',rpg:'🎲 RPG'}
     const secoes = categorias.map(cat => {
-      const cmds = menus.getCommandsByFolder(cat).filter(c=>!disabled.includes(c.name)).sort((a,b)=>a.name.localeCompare(b.name))
+      const cmds = menus.getCommandsByFolder(cat).filter(c=>!disabled.includes(c.name)&&(custom.permissions?.[c.name]!=='admins'||isAdm)).sort((a,b)=>a.name.localeCompare(b.name))
       if (!cmds.length) return ''
       return '╭─ *'+(titulos[cat]||cat.toUpperCase())+'*\n'+cmds.map(c=>'│ '+prefix+c.name+' — '+(c.description||'Comando')).join('\n')+'\n╰─────────────'
     }).filter(Boolean)
-    return reply(['╔═══ ♛ *'+(brand?.name||'BOT PANELEIRO')+'* ═══╗\n🟢 '+(brand?.description||'Online')+' • Prefixo: '+prefix+'\n╚══════════════════╝', ...secoes, '_Base Hiyuki por MisheruModz_'].join('\n\n'))
+    return reply(['╔═══ ♛ *'+(brand?.name||'BOT PANELEIRO')+'* ═══╗\n🟢 '+(brand?.description||'Online')+' • Prefixo: '+prefix+'\n╚══════════════════╝', ...secoes, custom.menuFooter||'',custom.signature||'', '_Base Hiyuki por MisheruModz_'].join('\n\n'))
   }
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,

@@ -7,7 +7,7 @@ import agenda from './hiyuki/arquivos/js/agenda.js'
 import * as Baileys from '@whiskeysockets/baileys'
 import { createHash, randomUUID } from 'node:crypto'
 import qrcode from 'qrcode-terminal'
-import { boasVindas, comandoBase, nomeBot, podeUsar, prefixo, applyGroupPolicies, groupBrand } from './paneleiro.mjs'
+import { boasVindas, comandoBase, nomeBot, podeUsar, prefixo, applyGroupPolicies, groupBrand, groupCommandAllowed } from './paneleiro.mjs'
 import pino from 'pino'
 import fs from 'fs'
 import os from 'os'
@@ -341,7 +341,7 @@ async function iniciar() {
       const isCommand=comando.startsWith(prefix);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
       const commandName=isCommand?comando.slice(prefix.length).trim().split(/\s+/)[0].toLowerCase():'';
-      if(emGrupo&&isCommand){const disabled=panelPolicies.get(jid)?.disabledCommands;const canonical=({jogodavelha:'velha',sticker:'fig',s:'fig'})[commandName]||commandName;if(Array.isArray(disabled)&&disabled.includes(canonical)){if(aoVivo)await responderTexto(sock,jid,'Este comando está desativado pelo responsável do grupo.',m).catch(()=>{});continue;}}
+      if(emGrupo&&isCommand){const disabled=panelPolicies.get(jid)?.disabledCommands;const canonical=({jogodavelha:'velha',sticker:'fig',s:'fig'})[commandName]||commandName;if(Array.isArray(disabled)&&disabled.includes(canonical)){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Este comando está desativado pelo responsável do grupo.',m).catch(()=>{});continue;}}
       const fig = comando.startsWith(prefix) && /^\s*fig[aá]udio(?:\s|$)/iu.test(comando.slice(prefix.length))
       if (!fig) {
         const ehComando = comando.startsWith(prefix)
@@ -353,6 +353,7 @@ async function iniciar() {
         continue
       }
       if (!(await podeUsar(sock, m.key))) continue
+      if(emGrupo&&!(await groupCommandAllowed(sock,m,'figaudio'))){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Comando desativado ou restrito neste grupo.',m).catch(()=>{});continue;}
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
       console.log('Comando '+prefix+'figaudio recebido.')
