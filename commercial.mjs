@@ -20,7 +20,7 @@ function save(file,d){const temp=file+'.'+randomUUID()+'.tmp';fs.writeFileSync(t
 const ttl=24*60*60*1000;
 export async function commercial(sock,m,text,{owner,authDir}){
  const jid=m.key.remoteJid,k=norm(text);
- if(!jid||!/@(?:s\.whatsapp\.net|lid)$/.test(jid)||m.key.fromMe)return false;
+ if(!jid||!/@(?:s\.whatsapp\.net|lid)$/.test(jid)||(m.key.fromMe&&!/^(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar|[1-4])$/.test(k)))return false;
  const prev=locks.get(jid)||Promise.resolve();let resolve;const next=new Promise(r=>resolve=r);locks.set(jid,next);await prev;
  try{
  const file=path.join(authDir,'commercial-sessions.json'),sessions=load(file),now=Date.now();
@@ -29,10 +29,11 @@ export async function commercial(sock,m,text,{owner,authDir}){
  function persist(value){const current=load(file);for(const [id,v] of Object.entries(current))if(now-v.updated>ttl)delete current[id];if(value){value.updated=Date.now();value.lastMessage=m.key.id;current[jid]=value;}else delete current[jid];save(file,current);}
  if(s?.lastMessage===m.key.id)return true;
  if(k==='iniciar'||k==='inciar'){
+ console.log('[Comercial] Atendimento iniciado');
  await send('👋 *Bem-vindo ao BOT Paneleiro!*\n\nSeu grupo em outro nível. Sou o atendimento comercial automático e vou ajudar você a escolher a melhor opção.\n\n'+sources+'\n\n.cancelar para encerrar.');persist({stage:'source'});return true;}
  if(!s)return false;
  if(k==='cancelar'){await send('Atendimento encerrado. Digite .iniciar quando quiser voltar.');persist(null);return true;}
- if(k==='voltar'){await send(choices);persist({...s,stage:'plan'});return true;}
+ if(k==='voltar'){if(!s.source){await send(sources);persist({...s,stage:'source'});}else{await send(choices);persist({...s,stage:'plan'});}return true;}
  if(s.stage==='source'){if(!sourceMap[k]){await send(sources);persist(s);return true;}await send('Obrigado! 😊\n\n'+choices);persist({...s,source:sourceMap[k],stage:'plan'});return true;}
  if(s.stage==='plan'){
  const choice=planMap[k];if(!choice){await send(choices);persist(s);return true;}
@@ -56,5 +57,5 @@ export async function commercial(sock,m,text,{owner,authDir}){
  persist(null);return true;
  }
  return false;
- }catch(e){console.error('Comercial:',e.message);return true;}finally{resolve();if(locks.get(jid)===next)locks.delete(jid);}
+ }catch(e){console.error('[Comercial] Falha:',e.stack||e.message);try{await sock.sendMessage(jid,{text:'Não consegui iniciar ou continuar o atendimento. Tente .iniciar novamente.'});}catch{}return true;}finally{resolve();if(locks.get(jid)===next)locks.delete(jid);}
 }

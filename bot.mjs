@@ -269,7 +269,7 @@ async function iniciar() {
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
       }
-      console.log(nomeBot + ' conectado. Use ' + prefixo('') + 'menu ou '+prefixo('')+'figaudio.')
+      console.log(nomeBot + ' conectado. Use ' + prefixo('') + 'menu ou '+prefixo('')+'figaudio. Atendimento comercial: .iniciar no privado.')
     }
     if (connection === 'close') {
       if (ativo === sock){ativo=undefined;panelConnection='offline';panelStatus();}
@@ -331,7 +331,7 @@ async function iniciar() {
       const emGrupo = jid?.endsWith('@g.us')
       if (!emGrupo && !jid?.endsWith('@s.whatsapp.net') && !jid?.endsWith('@lid')) continue
       const chave = jid + '/' + m.key.id
-      if(!emGrupo&&aoVivo&&!historico&&!m.key.fromMe){
+      if(!emGrupo&&aoVivo&&!historico&&(!m.key.fromMe||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4])$/i.test(comando))){
         if(recentes.has(chave))continue;
         if(await commercial(sock,m,comando,{owner:donoPrincipal,authDir:pastaAuth})){
           recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);continue;
