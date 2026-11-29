@@ -52,7 +52,31 @@ const panelInventory=async sock=>{try{const groups=await sock.groupFetchAllParti
 const panelHeavy=cmd=>/^(figaudio|fig|sticker|figfrase|play|mp4|tomp3|removerfundo|ocr|pdf|zip|togif|toimg|transcrever|traduziraudio|resumiraudio)$/.test(cmd);
 const panelNotice=new Map();
 const leaveBusy=new Set(),leaveDone=new Map();
-process.on('message',async m=>{if(m?.type!=='panel-leave'||!ativo||!/^\d+(?:-\d+)?@g\.us$/.test(m.jid||'')||! /^[a-f0-9-]{36}$/i.test(m.id||''))return;const report=status=>panelSend({type:'panel-leave-result',id:m.id,jid:m.jid,status});if(leaveDone.has(m.id))return report(leaveDone.get(m.id));if(leaveBusy.has(m.id))return;leaveBusy.add(m.id);const sock=ativo;let status='failed';try{const groups=await sock.groupFetchAllParticipating();if(Object.hasOwn(groups,m.jid))await sock.groupLeave(m.jid);status='success';}catch(e){console.error('Painel: saída de grupo:',e.message);}finally{leaveBusy.delete(m.id);leaveDone.set(m.id,status);if(leaveDone.size>500)leaveDone.delete(leaveDone.keys().next().value);report(status);if(ativo===sock)void panelInventory(sock);}});
+process.on('message',async m=>{
+ if(m?.type!=='panel-leave'||!/^\d+(?:-\d+)?@g\.us$/.test(m.jid||'')||! /^[a-f0-9-]{36}$/i.test(m.id||''))return;
+ const report=(status,detail)=>panelSend({type:'panel-leave-result',id:m.id,jid:m.jid,status,detail});
+ if(leaveDone.has(m.id)){const v=leaveDone.get(m.id);return report(v.status,v.detail);}
+ if(leaveBusy.has(m.id))return;
+ if(!ativo){return report('retry','WhatsApp desconectado');}
+ leaveBusy.add(m.id);const sock=ativo;let status='failed',detail='Não foi possível confirmar a saída';
+ console.log('[Painel] Solicitação de saída recebida:',m.jid);
+ try{
+   // Não condicionar a saída ao inventário, que pode estar incompleto ou desatualizado.
+   await sock.groupLeave(m.jid);
+   const groups=await sock.groupFetchAllParticipating();
+   if(!Object.hasOwn(groups,m.jid)){status='success';detail='Saída confirmada pelo WhatsApp';}
+   else detail='WhatsApp ainda lista o grupo após a solicitação';
+ }catch(e){
+   const code=e?.output?.statusCode||e?.data?.statusCode||e?.code;
+   detail='Falha do WhatsApp'+(code?' ('+String(code).slice(0,30)+')':'')+': '+String(e?.message||'erro desconhecido').slice(0,130);
+   if(ativo!==sock)status='retry';
+ }finally{
+   leaveBusy.delete(m.id);
+   if(status!=='retry'){leaveDone.set(m.id,{status,detail});if(leaveDone.size>500)leaveDone.delete(leaveDone.keys().next().value);}
+   console.log('[Painel] Saída:',m.jid,status,detail);report(status,detail);
+   if(ativo===sock)void panelInventory(sock);
+ }
+});
 function arquivoControleGrupo(jid) {
   const id = createHash('sha256').update(jid).digest('hex')
   return path.join(controleGrupos,id+'.json')
