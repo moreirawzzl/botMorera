@@ -1,3 +1,4 @@
+import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
 import rankinggrupo from './hiyuki/arquivos/js/rankinggrupo.js'
@@ -330,6 +331,12 @@ async function iniciar() {
       const emGrupo = jid?.endsWith('@g.us')
       if (!emGrupo && !jid?.endsWith('@s.whatsapp.net') && !jid?.endsWith('@lid')) continue
       const chave = jid + '/' + m.key.id
+      if(!emGrupo&&aoVivo&&!historico&&!m.key.fromMe){
+        if(recentes.has(chave))continue;
+        if(await commercial(sock,m,comando,{owner:donoPrincipal,authDir:pastaAuth})){
+          recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);continue;
+        }
+      }
       const prefix = prefixo(jid)
       const isCommand=comando.startsWith(prefix);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
