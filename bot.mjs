@@ -43,8 +43,10 @@ const donoPrincipal = JSON.parse(fs.readFileSync(new URL('./hiyuki/database/conf
 const controleGrupos = path.join(pastaAuth,'controle-respostas')
 let ativo, papel
 const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
-let panelBlocked=new Set(),panelConnection='connecting';
-process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked))panelBlocked=new Set(m.blocked);});
+let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
+try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved))panelPolicies=new Map(saved.map(g=>[g.jid,g]));}catch{}
+const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
+process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies))panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));}});
 const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
 setInterval(panelStatus,15000).unref();
 const panelInventory=async sock=>{try{const groups=await sock.groupFetchAllParticipating();panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}catch(e){console.error('Inventário do painel:',e.message);}};
@@ -258,7 +260,7 @@ async function iniciar() {
   })
 
   const recentes = new Set()
-  const inventoryTimer=setInterval(()=>{if(ativo===sock)void panelInventory(sock);else clearInterval(inventoryTimer);},60000);inventoryTimer.unref();
+  const inventoryTimer=setInterval(()=>{if(ativo===sock)void panelInventory(sock);else if(ativo&&ativo!==sock)clearInterval(inventoryTimer);},60000);inventoryTimer.unref();
   async function receber(messages, historico, aoVivo) {
     for (const m of messages) {
       if (!m.message || !m.key?.id) continue
@@ -306,7 +308,7 @@ async function iniciar() {
       const chave = jid + '/' + m.key.id
       const prefix = prefixo(jid)
       const isCommand=comando.startsWith(prefix);
-      if(emGrupo&&isCommand&&panelBlocked.has(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
+      if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
       const commandName=isCommand?comando.slice(prefix.length).trim().split(/\s+/)[0].toLowerCase():'';
       const fig = comando.startsWith(prefix) && /^\s*fig[aá]udio(?:\s|$)/iu.test(comando.slice(prefix.length))
       if (!fig) {
