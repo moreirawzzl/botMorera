@@ -20,7 +20,12 @@ manager.carregarPlugins()
 registerExtras(manager)
 manager.commands.set('figaudio', { name: 'figaudio', description: 'Cria figurinha com som', category: 'cmds-aleatorios' })
 
+let groupPolicies=new Map();
+export function applyGroupPolicies(policies){groupPolicies=new Map((Array.isArray(policies)?policies:[]).map(g=>[g.jid,g]));}
+export function groupBrand(jid){const b=groupPolicies.get(jid)?.brand;return b&&Object.keys(b).length?b:null;}
+globalThis.paneleiroCurrency=jid=>groupBrand(jid)?.currency;
 export function prefixo(jid) {
+  const custom=groupBrand(jid)?.prefix;if(custom)return custom;
   return manager.ObterPrefixoGrupo(jid) || config().prefix
 }
 async function remetente(sock, key) {
@@ -101,7 +106,11 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   if (!isDono && !(await podeUsar(sock,info.key))) return
   if (plugin.category === 'dono' && !isDono) return reply('Comando exclusivo do dono do bot paneleiro.')
   if (plugin.category === 'premium' && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
-  if (plugin.category === 'resenha' && !manager.isResenhaAtiva(from)) return reply('O modo resenha está desligado.')
+  const brand=groupBrand(from);
+  const disabled=groupPolicies.get(from)?.disabledCommands||[];
+  const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(token.toLowerCase()))?.name||token.toLowerCase()):plugin.name;
+  if(disabled.includes(canonical))return reply('Este comando está desativado pelo responsável do grupo.');
+  if (plugin.category === 'resenha' && !(brand?brand.resenha:manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
   const groupMembers = isGroup && (['admin','dono','menu'].includes(plugin.category) || ['menu','quote','frase','figfrase','device','regras'].includes(plugin.name)) ? (await sock.groupMetadata(from)).participants : []
   const admins = groupMembers.filter(m => m.admin).flatMap(m => [m.id,m.phoneNumber,m.lid]).filter(Boolean).map(jidNormalizedUser)
@@ -114,14 +123,14 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
     const categorias = categoria ? [categoria] : manager.categories.filter(c => c !== 'menu' && (c !== 'admin' || isAdm) && (c !== 'dono' || isDono))
     const titulos = {'cmds-aleatorios':'🎮 ENTRETENIMENTO & MÍDIA',admin:'🛡️ ADMINISTRAÇÃO',dono:'👑 PROPRIETÁRIO',resenha:'😂 RESENHA',premium:'💎 PREMIUM',downloads:'📥 DOWNLOADS',efeitos:'✨ EFEITOS',midias:'🎨 MÍDIAS','inteligencia-ia':'🤖 IA',rpg:'🎲 RPG'}
     const secoes = categorias.map(cat => {
-      const cmds = menus.getCommandsByFolder(cat).sort((a,b)=>a.name.localeCompare(b.name))
+      const cmds = menus.getCommandsByFolder(cat).filter(c=>!disabled.includes(c.name)).sort((a,b)=>a.name.localeCompare(b.name))
       if (!cmds.length) return ''
       return '╭─ *'+(titulos[cat]||cat.toUpperCase())+'*\n'+cmds.map(c=>'│ '+prefix+c.name+' — '+(c.description||'Comando')).join('\n')+'\n╰─────────────'
     }).filter(Boolean)
-    return reply(['╔═══ ♛ *BOT PANELEIRO* ═══╗\n🟢 Online • Prefixo: '+prefix+'\n╚══════════════════╝', ...secoes, '_Base Hiyuki por MisheruModz_'].join('\n\n'))
+    return reply(['╔═══ ♛ *'+(brand?.name||'BOT PANELEIRO')+'* ═══╗\n🟢 '+(brand?.description||'Online')+' • Prefixo: '+prefix+'\n╚══════════════════╝', ...secoes, '_Base Hiyuki por MisheruModz_'].join('\n\n'))
   }
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
-    botNumber:jidNormalizedUser(sock.user.id), donoJid, args, q:args.join(' '), commandManager:manager, menu,
+    botNumber:jidNormalizedUser(sock.user.id), donoJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
   ctx.quotedAuthor = () => quotedAuthor(ctx)
   ctx.resolveName = id => resolveName(ctx,id)
@@ -135,8 +144,9 @@ export async function boasVindas(sock, { id, action, participants }) {
     const file = new URL(name,jsonDir)
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : fallback
   }
-  if (!['add','remove'].includes(action) || !read('welkon.json',[]).includes(id)) return
-  const saudacao = action === 'add' ? read('legendas.json',{})[id] || 'Bem-vindo(a) ao grupo!' : 'Saiu do grupo.'
+  const brand=groupBrand(id);
+  if (!['add','remove'].includes(action) || (brand?!(action==='add'?brand.welcome:brand.goodbye):!read('welkon.json',[]).includes(id))) return
+  const saudacao = action === 'add' ? (brand?brand.welcomeText:read('legendas.json',{})[id]) || 'Bem-vindo(a) ao grupo!' : brand?.goodbyeText||'Saiu do grupo.'
   for (const p of participants) {
     const jid = typeof p === 'string' ? p : p.id
     await sock.sendMessage(id,{ text:'@'+jid.split('@')[0]+' '+saudacao, mentions:[jid] })

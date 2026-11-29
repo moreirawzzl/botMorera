@@ -74,7 +74,7 @@ module.exports = {
   const {prefix,reply,commandManager,isDono,isAdm} = ctx
   const grupos = new Map(ordem.map(k=>[k,[]]))
   for(const c of commandManager.ObterTodosComandos()){
-   if(c.isAlias || c.name==='menu' || (typeof c.execute!=='function' && c.name!=='figaudio')) continue
+   if(ctx.disabledCommands?.includes(c.name)||c.isAlias || c.name==='menu' || (typeof c.execute!=='function' && c.name!=='figaudio')) continue
    if(c.category==='dono'&&!isDono || c.category==='admin'&&!isAdm) continue
    const cat = c.category==='cmds-aleatorios' ? (utilidades.has(c.name)?'utilidades':musicas.has(c.name)?'musicas':fig.has(c.name)?'fig':jogos.has(c.name)?'jogos':'geral') : c.category
    if(!grupos.has(cat)) grupos.set(cat,[])
@@ -97,8 +97,8 @@ module.exports = {
    sections.push('╭─ *'+(labels[cat]||cat.toUpperCase())+'*\n'+lines.join('\n')+'\n╰────────────')
   }
   await ctx.columbina.sendMessage(ctx.from,{
-   image:mascoteMenu,
-   caption:'🔴⚪⚫ *BOT PANELEIRO*\n🟢 Online  •  Prefixo: '+prefix
+   image:ctx.brand?.image?Buffer.from(ctx.brand.image.split(',')[1],'base64'):mascoteMenu,
+   caption:'*'+(ctx.brand?.name||'BOT PANELEIRO')+'*\n🟢 '+(ctx.brand?.description||'Online')+'  •  Prefixo: '+prefix
   },{quoted:ctx.info})
   return reply(['📂 '+prefix+'menu figurinhas | musicas | utilidades | geral | jogos',...sections,'Base Hiyuki • MisheruModz'].join('\n\n'))
  }

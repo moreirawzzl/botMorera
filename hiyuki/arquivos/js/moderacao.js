@@ -12,8 +12,8 @@ function configure(c,type){
  return c.reply(type+' '+(action==='on'?'ligado. O bot precisa ser admin para apagar mensagens.':'desligado.'))
 }
 const norm=id=>String(id||'').replace(/:\d+@/,'@')
-async function inspect(sock,m,text){
- const jid=m.key.remoteJid,s=settings[jid]
+async function inspect(sock,m,text,brand){
+ const jid=m.key.remoteJid,s=brand?{antilink:brand.antilink,antiflood:brand.antiflood}:settings[jid]
  if(!jid?.endsWith('@g.us')||m.key.fromMe||!s||(!s.antilink&&!s.antiflood))return false
  const id=m.key.participant||m.key.participantAlt;if(!id)return false
  const now=Date.now(),key=jid+'/'+m.key.id

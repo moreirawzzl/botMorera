@@ -6,7 +6,7 @@ import agenda from './hiyuki/arquivos/js/agenda.js'
 import * as Baileys from '@whiskeysockets/baileys'
 import { createHash, randomUUID } from 'node:crypto'
 import qrcode from 'qrcode-terminal'
-import { boasVindas, comandoBase, nomeBot, podeUsar, prefixo } from './paneleiro.mjs'
+import { boasVindas, comandoBase, nomeBot, podeUsar, prefixo, applyGroupPolicies, groupBrand } from './paneleiro.mjs'
 import pino from 'pino'
 import fs from 'fs'
 import os from 'os'
@@ -43,9 +43,9 @@ const controleGrupos = path.join(pastaAuth,'controle-respostas')
 let ativo, papel
 const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
 let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
-try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved))panelPolicies=new Map(saved.map(g=>[g.jid,g]));}catch{}
+try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved)){panelPolicies=new Map(saved.map(g=>[g.jid,g]));applyGroupPolicies(saved);}}catch{}
 const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(p.clientUntil&&p.clientUntil<=Date.now())||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
-process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies))panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));}});
+process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies)){panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));applyGroupPolicies(m.policies);}}});
 const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
 setInterval(panelStatus,15000).unref();
 const panelInventory=async sock=>{try{const groups=await sock.groupFetchAllParticipating();panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}catch(e){console.error('Inventário do painel:',e.message);}};
@@ -322,7 +322,7 @@ async function iniciar() {
       }
       if(!responde(jid))continue
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
-        const removida = await moderacao.inspect(sock,m,comando).catch(e=>{console.error('Moderacao:',e.message);return false})
+        const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid)).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
         rankinggrupo.count(m)
       }
