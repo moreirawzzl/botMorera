@@ -4,6 +4,7 @@ const cooldown=5*60*1000
 async function send(c,type){
  const text=String(c.q||'').trim()
  const command=c.prefix+(type==='feedback'?'feedback':'sugestao')
+ if(!text&&type==='feedback'&&c.choices)return c.choices('Avalie o bot. Sua nota e identificação serão enviadas ao dono.',[1,2,3,4,5].map(n=>({label:'⭐ '+n+'/5',command:command+' Avaliação: '+n+'/5'})))
  if(!text||text.length<5||text.length>1000)return c.reply('Use '+command+' sua mensagem (5 a 1000 caracteres). O texto e seu identificador serão enviados ao privado do dono.')
  const owner=String(c.donoJid||'').replace(/:\d+(?=@)/,'')
  if(!/^\d+@s\.whatsapp\.net$/.test(owner))return c.reply('Contato do dono indisponível.')

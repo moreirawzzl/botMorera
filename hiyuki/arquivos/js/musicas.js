@@ -134,6 +134,7 @@ async function execute(ctx,service,options={}){
   if(items.length===1)return await deliver(ctx,items[0])
   if(sessions.size>=500)sessions.delete(sessions.keys().next().value)
   sessions.set(owner,{items,until:now+ttl})
+  if(ctx.choices&&command==='play')return ctx.choices('🎵 Escolha a música — seleção válida por 5 minutos.',items.map((x,i)=>({label:(i+1)+'. '+x.title,description:x.duration||'',command:ctx.prefix+command+' '+(i+1)})))
   return ctx.reply('🎵 *'+command.toUpperCase()+' — RESULTADOS*\n\n'+items.map((x,i)=>(i+1)+'. '+x.title+(x.duration?' • '+x.duration:'')).join('\n')+'\n\nEscolha com '+ctx.prefix+command+' 1 até '+items.length+'.\nSeleção válida por 5 minutos.')
  }catch(e){console.error(service,e.code||e.name);return ctx.reply('Não consegui processar o pedido. Confira a conexão, yt-dlp, FFmpeg e as credenciais do serviço.')}
 }

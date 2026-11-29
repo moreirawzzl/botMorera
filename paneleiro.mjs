@@ -1,3 +1,4 @@
+import {choices} from './interactive.mjs'
 import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName } from './extras.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -123,6 +124,7 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, args, q:args.join(' '), commandManager:manager, menu,
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
+  ctx.choices = (text,options,settings) => choices(ctx,text,options,settings)
   ctx.quotedAuthor = () => quotedAuthor(ctx)
   ctx.resolveName = id => resolveName(ctx,id)
   ctx.limparPedidos = limparPedidos

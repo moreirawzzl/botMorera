@@ -36,6 +36,7 @@ module.exports = {
   const help = 'Responda a uma mensagem com '+ctx.prefix+'figfrase [estilo]\n\nEstilos: branco, preto, neon, gold, vidro, transparente, piscar, arcoiris, glitch.\nEx.: '+ctx.prefix+'figfrase neon animado'
   if (!text) return ctx.reply(help)
   if (chars(text).length > 220) return ctx.reply('Escolha uma frase de até 220 caracteres.')
+  if(!ctx.args.length && ctx.choices)return ctx.choices('Escolha o estilo da figurinha.',Object.keys(themes).map(k=>({label:k,command:ctx.prefix+'figfrase '+k})),{quote:true})
   const theme = (ctx.args[0] || 'transparente').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
   if (!Object.hasOwn(themes,theme)) return ctx.reply(help)
   const animated = ['piscar','arcoiris','glitch'].includes(theme) || ctx.args.slice(1).some(a=>a.toLowerCase()==='animado')
