@@ -44,7 +44,7 @@ let ativo, papel
 const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
 let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
 try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved))panelPolicies=new Map(saved.map(g=>[g.jid,g]));}catch{}
-const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
+const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(p.clientUntil&&p.clientUntil<=Date.now())||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
 process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies))panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));}});
 const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
 setInterval(panelStatus,15000).unref();
@@ -212,7 +212,7 @@ async function iniciar() {
     fila = fila.then(async () => {
       const pedido = registro.pedidos[chave]
       if (!pedido || ativo !== sock || !responde(pedido.jid)) return
-      const vigente = () => responde(pedido.jid) && ativo === sock && registro.pedidos[chave] === pedido
+      const vigente = () => responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
       if (pedido.video) {
         if (!ffmpegDisponivel) {
@@ -321,7 +321,7 @@ async function iniciar() {
         continue
       }
       if(!responde(jid))continue
-      if (aoVivo && jid?.endsWith('@g.us')) {
+      if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
         const removida = await moderacao.inspect(sock,m,comando).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
         rankinggrupo.count(m)
@@ -334,6 +334,7 @@ async function iniciar() {
       const isCommand=comando.startsWith(prefix);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
       const commandName=isCommand?comando.slice(prefix.length).trim().split(/\s+/)[0].toLowerCase():'';
+      if(emGrupo&&isCommand){const disabled=panelPolicies.get(jid)?.disabledCommands;const canonical=({jogodavelha:'velha',sticker:'fig',s:'fig'})[commandName]||commandName;if(Array.isArray(disabled)&&disabled.includes(canonical)){if(aoVivo)await responderTexto(sock,jid,'Este comando está desativado pelo responsável do grupo.',m).catch(()=>{});continue;}}
       const fig = comando.startsWith(prefix) && /^\s*fig[aá]udio(?:\s|$)/iu.test(comando.slice(prefix.length))
       if (!fig) {
         const ehComando = comando.startsWith(prefix)
@@ -375,7 +376,7 @@ async function iniciar() {
   }
   sock.ev.on('messages.upsert', ({ messages, type }) => receber(messages, false, type === 'notify').catch(e => console.log(e.message)))
   sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, false).catch(e => console.log(e.message)) })
-  sock.ev.on('group-participants.update', evento => responde(evento.id) && boasVindas(sock, evento).catch(e => console.log(e.message)))
+  sock.ev.on('group-participants.update', evento => responde(evento.id) && !panelDenied(evento.id) && boasVindas(sock, evento).catch(e => console.log(e.message)))
 }
 
 if (!ffmpegDisponivel) {
