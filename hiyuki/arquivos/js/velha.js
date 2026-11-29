@@ -137,7 +137,7 @@ async function executar(ctx, acao, destino = arquivo) {
   }
   if (!op && !alvo) {
     if (jogo) return enviar(tabuleiro(jogo)+'\n'+(jogo.aceito?'Vez de '+nomes(jogo.jogadores[jogo.turno]):nomes(jogo.jogadores[1])+', envie '+prefix+'velha aceitar.'),jogo.jogadores)
-    return ctx.choices ? ctx.choices('🎮 Escolha a dificuldade ou desafie alguém com '+prefix+'velha @jogador.',modos.map(m=>({label:m.toUpperCase(),command:prefix+'velha '+m}))) : reply('Treino: '+prefix+'velha facil | dificil | impossivel | master')
+    return reply('Desafie alguém com '+prefix+'velha @jogador. Vitória vale 3 pontos e empate vale 1 para cada.\nTreino contra o bot: '+prefix+'velha facil | dificil | impossivel | master')
   }
   if (aposta) {
     if(jogo)return reply('Já existe uma partida ou convite aqui. Use '+prefix+'velha para consultar.')
@@ -153,7 +153,7 @@ async function executar(ctx, acao, destino = arquivo) {
     if (jogo) return reply('Já existe uma partida ou convite aqui. Use '+prefix+'velha para consultar.')
     estado.jogos[from] = {jogadores:[sender,alvo],casas:Array(9).fill(null),turno:0,aceito:false}
     salvar()
-    return ctx.choices ? ctx.choices(nomes(alvo)+', '+nomes(sender)+' te desafiou!', ['aceitar','cancelar'].map(m=>({label:m==='aceitar'?'✅ Aceitar':'❌ Cancelar',command:prefix+'velha '+m})),{shared:true,mentions:[alvo,sender]}) : enviar(nomes(alvo)+', '+nomes(sender)+' te desafiou! Use '+prefix+'velha aceitar ou '+prefix+'velha cancelar.',[alvo,sender])
+    return enviar(nomes(alvo)+', '+nomes(sender)+' te desafiou! Use '+prefix+'velha aceitar ou '+prefix+'velha cancelar.',[alvo,sender])
   }
   if (!jogo) return reply('Comece com '+prefix+'velha @jogador.')
   const jogadores = jogo.jogadores

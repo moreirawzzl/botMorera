@@ -45,7 +45,7 @@ async function execute(c,k){
  if(k==='chance')return reply('🎲 '+(c.q||'Chance de dar merda')+': '+randomInt(101)+'%')
  if(k==='dado')return reply('🎲 Caiu '+randomInt(1,7)+'.')
  if(k==='sorte'){const n=createHash('sha256').update(c.from+me.id+new Date().toISOString().slice(0,10)).digest()[0]%101;return reply('🍀 Sorte de hoje: '+n+'%. '+(n<30?'Tá fodido.':'Vai que dá.'))}
- if(k==='aura'){const p=ranking(c.from,[me.id])[0];return c.choices?c.choices('⚡ '+p.score+' aura.',[{label:'Ranking',command:c.prefix+'rankaura'},{label:'Meu saldo',command:c.prefix+'aura'}]):reply('⚡ '+p.score+' aura.')}
+ if(k==='aura'){const p=ranking(c.from,[me.id])[0];return reply('⚡ '+p.score+' aura.')}
  if(k==='ranktermo'){const rank=Object.entries(g.rank).sort((a,b)=>b[1]-a[1]).slice(0,10);return send('🏆 TERMO\n'+(rank.map(([id,n],i)=>(i+1)+'. '+tag(id)+' — '+n+' vitórias').join('\n')||'Ninguém ganhou ainda.'),rank.map(x=>x[0]))}
  if(k==='revelar_anagrama'){return reply('O anagrama atual usa o sistema de aura; a revelação será liberada pelo módulo original.')}
  if(k==='termo-parar'||k==='revelar_enigma'){const type=k==='termo-parar'?'termo':'enigma';const s=a[type];if(!s)return reply('Não tem rodada.');if(s.owner!==me.id&&!c.isDono)return reply('Só quem iniciou pode encerrar.');delete a[type];save(d);return reply('Resposta: '+s.answer)}

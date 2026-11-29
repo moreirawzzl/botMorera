@@ -1,4 +1,3 @@
-import {consumeButton} from './interactive.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
 import rankinggrupo from './hiyuki/arquivos/js/rankinggrupo.js'
@@ -273,8 +272,7 @@ async function iniciar() {
       const conteudo = Baileys.normalizeMessageContent
         ? Baileys.normalizeMessageContent(m.message)
         : m.message
-      const selection = aoVivo && !historico ? consumeButton(conteudo,m.key) : null
-      const texto = selection?.command ?? conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
+      const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
       const troca = /^\.(andrade|moreira|ambos)$/i.exec(comando)
@@ -318,7 +316,7 @@ async function iniciar() {
         if (aoVivo && ehComando && !recentes.has(chave)) {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
-          const started=Date.now();try{await comandoBase(sock, selection?.original ? {...m,message:selection.original} : m, comando, limparPedidos).catch(e => console.log('Falha no comando:', e.message))}finally{if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
+          const started=Date.now();try{await comandoBase(sock, m, comando, limparPedidos).catch(e => console.log('Falha no comando:', e.message))}finally{if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }

@@ -82,7 +82,7 @@ module.exports = {
   }
   const aliases={musica:'musicas','música':'musicas','músicas':'musicas',figurinha:'fig',figurinhas:'fig',comandos:'geral',gerais:'geral',jogo:'jogos'}
   const arg=(ctx.args[0]||'').toLowerCase()
-  const filtro=arg==='completo'?'':aliases[arg]||arg
+  const filtro=aliases[arg]||arg
   if(filtro&&!grupos.has(filtro)) return reply('Use '+prefix+'menu ou '+prefix+'menu figurinhas / geral / jogos / admin / dono / resenha')
   const sections=[]
   for(const [cat,commands] of grupos){
@@ -100,7 +100,6 @@ module.exports = {
    image:mascoteMenu,
    caption:'🔴⚪⚫ *BOT PANELEIRO*\n🟢 Online  •  Prefixo: '+prefix
   },{quoted:ctx.info})
-  if(!arg && ctx.choices) return ctx.choices('📂 Escolha uma categoria do menu.',[...grupos].filter(([,v])=>v.length).map(([k])=>({label:labels[k]||k,command:prefix+'menu '+k})).concat([{label:'Menu completo por texto',command:prefix+'menu completo'}]))
   return reply(['📂 '+prefix+'menu figurinhas | musicas | utilidades | geral | jogos',...sections,'Base Hiyuki • MisheruModz'].join('\n\n'))
  }
 }
