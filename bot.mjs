@@ -42,6 +42,14 @@ const registro = fs.existsSync(arquivo)
 const donoPrincipal = JSON.parse(fs.readFileSync(new URL('./hiyuki/database/config.json',import.meta.url),'utf8').replace(/^\uFEFF/, '')).NumeroDoDono + '@s.whatsapp.net'
 const controleGrupos = path.join(pastaAuth,'controle-respostas')
 let ativo, papel
+const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
+let panelBlocked=new Set(),panelConnection='connecting';
+process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked))panelBlocked=new Set(m.blocked);});
+const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
+setInterval(panelStatus,15000).unref();
+const panelInventory=async sock=>{try{const groups=await sock.groupFetchAllParticipating();panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}catch(e){console.error('Inventário do painel:',e.message);}};
+const panelHeavy=cmd=>/^(figaudio|fig|sticker|figfrase|play|mp4|tomp3|removerfundo|ocr|pdf|zip|togif|toimg|transcrever|traduziraudio|resumiraudio)$/.test(cmd);
+const panelNotice=new Map();
 function arquivoControleGrupo(jid) {
   const id = createHash('sha256').update(jid).digest('hex')
   return path.join(controleGrupos,id+'.json')
@@ -193,7 +201,8 @@ async function iniciar() {
           }
         }
         const video = Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.video, 'base64'))
-        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao)
+        const panelStarted=Date.now();
+        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
         if (!vigente()) return
         if (enviada && pedido.offline) {
           delete pedido.video
@@ -217,7 +226,7 @@ async function iniciar() {
   sock.ev.on('contacts.update', rememberContacts)
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
-    if (qr) qrcode.generate(qr, { small: true })
+    if (qr){panelConnection='qr';panelStatus();qrcode.generate(qr, { small: true });}
     if (connection === 'open') {
       if (novoPareamento) {
         fs.writeFileSync(seletorSessao + '.tmp', path.basename(pastaSessao))
@@ -225,6 +234,7 @@ async function iniciar() {
       }
       conectadoEm = Math.floor(Date.now() / 1000)
       ativo = sock
+      panelConnection='online';panelStatus();void panelInventory(sock);
       const id = Baileys.jidNormalizedUser(sock.user.id)
       papel = id === donoPrincipal ? 'moreira' : 'andrade'
       console.log('Sessao:',papel,'| roteamento por grupo ativado')
@@ -234,7 +244,7 @@ async function iniciar() {
       console.log(nomeBot + ' conectado. Use ' + prefixo('') + 'menu ou '+prefixo('')+'figaudio.')
     }
     if (connection === 'close') {
-      if (ativo === sock) ativo = undefined
+      if (ativo === sock){ativo=undefined;panelConnection='offline';panelStatus();}
       const code = lastDisconnect?.error?.output?.statusCode
       console.log('Conexao encerrada. Codigo:', code ?? 'desconhecido')
       if (code === DisconnectReason.connectionReplaced) {
@@ -248,6 +258,7 @@ async function iniciar() {
   })
 
   const recentes = new Set()
+  const inventoryTimer=setInterval(()=>{if(ativo===sock)void panelInventory(sock);else clearInterval(inventoryTimer);},60000);inventoryTimer.unref();
   async function receber(messages, historico, aoVivo) {
     for (const m of messages) {
       if (!m.message || !m.key?.id) continue
@@ -294,13 +305,16 @@ async function iniciar() {
       if (!emGrupo && !jid?.endsWith('@s.whatsapp.net') && !jid?.endsWith('@lid')) continue
       const chave = jid + '/' + m.key.id
       const prefix = prefixo(jid)
+      const isCommand=comando.startsWith(prefix);
+      if(emGrupo&&isCommand&&panelBlocked.has(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
+      const commandName=isCommand?comando.slice(prefix.length).trim().split(/\s+/)[0].toLowerCase():'';
       const fig = comando.startsWith(prefix) && /^\s*fig[aá]udio(?:\s|$)/iu.test(comando.slice(prefix.length))
       if (!fig) {
         const ehComando = comando.startsWith(prefix)
         if (aoVivo && ehComando && !recentes.has(chave)) {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
-          await comandoBase(sock, selection?.original ? {...m,message:selection.original} : m, comando, limparPedidos).catch(e => console.log('Falha no comando:', e.message))
+          const started=Date.now();try{await comandoBase(sock, selection?.original ? {...m,message:selection.original} : m, comando, limparPedidos).catch(e => console.log('Falha no comando:', e.message))}finally{if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }
@@ -308,6 +322,7 @@ async function iniciar() {
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
       console.log('Comando '+prefix+'figaudio recebido.')
+      if(emGrupo&&aoVivo)panelSend({type:'panel-command',jid,ms:0,heavy:true});
 
       let video = m
       if (!conteudo.videoMessage) {

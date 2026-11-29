@@ -1,3 +1,4 @@
+import {enabled as panelEnabled,startPanel,receive as panelReceive,workerState,sendPolicy} from './panel-agent.mjs'
 import './runtime-info.mjs'
 import {spawn,execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -5,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 const root=fileURLToPath(new URL('./',import.meta.url))
 const exec=promisify(execFile)
 const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}
-let stopping=false,child,busy=false
+let stopping=false,child,busy=false,desired=true,restartRequested=false
 const git=async(...args)=>(await exec('git',args,{cwd:root,env,timeout:120000,maxBuffer:1024*1024,windowsHide:true})).stdout.trim()
 async function update(){
  if(await git('branch','--show-current')!=='main')throw Error('A branch local precisa ser main.')
@@ -25,10 +26,12 @@ async function update(){
  return {version:after.slice(0,8),updated:true,ahead:0}
 }
 function launch(){
- if(stopping)return
+ if(stopping||!desired||child)return
  child=spawn(process.execPath,[fileURLToPath(new URL('./bot.mjs',import.meta.url))],{cwd:root,env:{...process.env,BOT_SUPERVISED:'1'},stdio:['inherit','inherit','inherit','ipc']})
  const current=child
+ workerState('connecting');sendPolicy(current)
  current.on('message',async m=>{
+  if(m?.type?.startsWith('panel-')){panelReceive(m);return;}
   if(m?.type!=='bot-update'||typeof m.id!=='string')return
   const reply=data=>{if(current.connected)current.send({type:'bot-update-result',id:m.id,...data},()=>{})}
   if(busy)return reply({error:'Já existe uma atualização em andamento.'})
@@ -37,11 +40,19 @@ function launch(){
  })
  current.on('error',e=>console.error('Supervisor:',e.message))
  current.on('exit',(code,signal)=>{
+  if(child===current)child=undefined;workerState('stopped');
   if(stopping)return
-  if(code===75){setTimeout(launch,1200);return}
+  if(restartRequested||code===75){restartRequested=false;if(desired)setTimeout(launch,1200);return}
+  if(panelEnabled){if(desired)setTimeout(launch,5000);return}
   console.log('Bot encerrado:',code,signal||'')
   process.exitCode=code||0
  })
 }
 for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopping=true;if(child&&!child.killed)child.kill();})
 launch()
+startPanel({getChild:()=>child,apply:(running,restart)=>{
+ desired=running;
+ if(!running){restartRequested=false;if(child&&!child.killed)child.kill();return;}
+ if(restart&&child&&!child.killed){restartRequested=true;child.kill();return;}
+ if(!child)launch();
+}})

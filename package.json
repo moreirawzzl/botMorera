@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "bot paneleiro para WhatsApp",
   "scripts": {
-    "start": "node supervisor.mjs"
+    "start": "node --env-file-if-exists=.env supervisor.mjs"
   },
   "type": "module",
   "dependencies": {
