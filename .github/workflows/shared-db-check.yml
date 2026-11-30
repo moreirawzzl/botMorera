@@ -1,0 +1,20 @@
+name: Shared DB checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  syntax-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          node --check setup-shared.mjs
+          node --check check-shared.mjs
+          node --check bot.mjs
+          node --check paneleiro.mjs
+          for f in shared-store auraJogo velha rankingCorno rankinggrupo blackjack auraDesafios entretenimento; do node --check "hiyuki/arquivos/js/$f.js"; done
+      - run: npm ci --ignore-scripts --no-audit
+      - run: node --test test/shared-db.test.mjs
