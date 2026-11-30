@@ -290,6 +290,16 @@ async function iniciar() {
   })
 
   const recentes = new Set()
+  // Confirm receipt once, only for live commands; reaction failure must not block execution.
+  const reacted = new Set()
+  function reactCommand(m) {
+    const jid = m.key.remoteJid
+    const id = jid + '/' + m.key.id
+    if (ativo !== sock || !responde(jid) || reacted.has(id)) return
+    reacted.add(id)
+    if (reacted.size > 4096) reacted.delete(reacted.values().next().value)
+    void Promise.resolve().then(() => sock.sendMessage(jid, { react: { text: '⚡', key: m.key } })).catch(() => {})
+  }
   const inventoryTimer=setInterval(()=>{if(ativo===sock)void panelInventory(sock);else if(ativo&&ativo!==sock)clearInterval(inventoryTimer);},60000);inventoryTimer.unref();
   async function receber(messages, historico, aoVivo) {
     for (const m of messages) {
@@ -322,6 +332,7 @@ async function iniciar() {
         selecionar(jid,nome)
         console.log('Sessao selecionada:',nome,'| grupo:',jid,'| local:',papel)
         if(responde(jid)){
+          reactCommand(m)
           await sock.sendMessage(jid,{text:nome==='ambos'?'✅ Modo ambos ativado. Sessão '+papel.toUpperCase()+' respondendo neste grupo.':'✅ Sessão '+nome.toUpperCase()+' selecionada neste grupo.'},{quoted:m})
           for(const [chave,pedido] of Object.entries(registro.pedidos))if(pedido&&pedido.jid===jid)enfileirar(chave)
         }
@@ -341,11 +352,12 @@ async function iniciar() {
         if(recentes.has(chave))continue;
         recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);
         if(restricted){if(emGrupo)await sock.sendMessage(jid,{delete:m.key}).catch(()=>{});continue;}
-        await linkPlayer(sock,m,comando,donoPrincipal);continue;
+        reactCommand(m);await linkPlayer(sock,m,comando,donoPrincipal);continue;
       }
       if(!emGrupo&&aoVivo&&!historico&&(!restricted||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4]|comprar arquivo|revender arquivo|por no meu grupo|colocar no meu grupo|por na minha comunidade|colocar na minha comunidade)$/i.test(comando))&&(!m.key.fromMe||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4])$/i.test(comando))){
         if(recentes.has(chave))continue;
         if(await commercial(sock,m,comando,{owner:donoPrincipal,authDir:pastaAuth})){
+          if(comando.startsWith(prefixo(jid)))reactCommand(m);
           recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);continue;
         }
       }
@@ -362,6 +374,7 @@ async function iniciar() {
         if (aoVivo && ehComando && !recentes.has(chave)) {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
+          if(!historico&&commandName)reactCommand(m)
           const started=Date.now();let failed=false;try{await comandoBase(sock,m,comando,limparPedidos);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.log('Falha no comando:',e.message)}finally{recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
@@ -370,6 +383,7 @@ async function iniciar() {
       if(emGrupo&&!(await groupCommandAllowed(sock,m,'figaudio'))){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Comando desativado ou restrito neste grupo.',m).catch(()=>{});continue;}
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
+      if(aoVivo&&!historico)reactCommand(m)
       console.log('Comando '+prefix+'figaudio recebido.')
       if(emGrupo&&aoVivo)panelSend({type:'panel-command',jid,ms:0,heavy:true});
 
