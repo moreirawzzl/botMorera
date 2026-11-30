@@ -1,3 +1,4 @@
+import {startPlayerBridge,linkPlayer,isRemoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
 import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
@@ -303,7 +304,7 @@ async function iniciar() {
       const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
-      const restricted=Boolean(comando)&&await commercialOnly(sock,m.key)
+      const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donoPrincipal))
       const troca = /^\.(andrade|moreira|ambos)$/i.exec(comando)
       if(restricted&&troca)continue
       if(troca){
@@ -343,6 +344,7 @@ async function iniciar() {
         }
       }
       if(restricted)continue
+      if(aoVivo&&!historico&&/^\.vincular(?:\s|$)/i.test(comando)){if(!recentes.has(chave)){recentes.add(chave);await linkPlayer(sock,m,comando,donoPrincipal);}continue;}
       const prefix = prefixo(jid)
       const isCommand=comando.startsWith(prefix);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
@@ -354,7 +356,7 @@ async function iniciar() {
         if (aoVivo && ehComando && !recentes.has(chave)) {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
-          const started=Date.now();try{await comandoBase(sock, m, comando, limparPedidos).catch(e => console.log('Falha no comando:', e.message))}finally{if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
+          const started=Date.now();let failed=false;try{await comandoBase(sock,m,comando,limparPedidos);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.log('Falha no comando:',e.message)}finally{recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }
@@ -403,3 +405,5 @@ if (process.argv.includes('--limpar-pedidos')) {
 } else {
   iniciar()
 }
+
+startPlayerBridge();
