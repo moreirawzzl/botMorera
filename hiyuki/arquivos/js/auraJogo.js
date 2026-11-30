@@ -106,4 +106,5 @@ function soloPrize(groupId,id,key,mode,now=Date.now()){
  p.score+=amount;p.soloDay=day;p.soloPaid=daily+1;p.soloLast=now;
  const result={amount,score:p.score};prizes[key]=result;save(d);return result;
 }
-module.exports={currency,setCurrency,soloRewards,soloPrize,ranking,steal,roll,addAura,removeAura,distribute,reserveVelha,finishVelha,daily,gamePrize}
+function groupTotals(){const d=read();return Object.entries(d).filter(([id,g])=>id.endsWith('@g.us')&&g?.players).map(([id,g])=>{const scores=Object.values(g.players).map(p=>p.score).filter(n=>Number.isSafeInteger(n)&&n>=0);return {id,total:scores.reduce((a,b)=>a+b,0),players:scores.length}}).sort((a,b)=>b.total-a.total||a.id.localeCompare(b.id));}
+module.exports={groupTotals,currency,setCurrency,soloRewards,soloPrize,ranking,steal,roll,addAura,removeAura,distribute,reserveVelha,finishVelha,daily,gamePrize}
