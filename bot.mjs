@@ -1,4 +1,4 @@
-import {startPlayerBridge,linkPlayer,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
+import {startPlayerBridge,linkPlayer,isLinkCommand,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
 import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
@@ -337,6 +337,12 @@ async function iniciar() {
       const emGrupo = jid?.endsWith('@g.us')
       if (!emGrupo && !jid?.endsWith('@s.whatsapp.net') && !jid?.endsWith('@lid')) continue
       const chave = jid + '/' + m.key.id
+      if(aoVivo&&!historico&&isLinkCommand(comando)){
+        if(recentes.has(chave))continue;
+        recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);
+        if(restricted){if(emGrupo)await sock.sendMessage(jid,{delete:m.key}).catch(()=>{});continue;}
+        await linkPlayer(sock,m,comando,donoPrincipal);continue;
+      }
       if(!emGrupo&&aoVivo&&!historico&&(!restricted||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4]|comprar arquivo|revender arquivo|por no meu grupo|colocar no meu grupo|por na minha comunidade|colocar na minha comunidade)$/i.test(comando))&&(!m.key.fromMe||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4])$/i.test(comando))){
         if(recentes.has(chave))continue;
         if(await commercial(sock,m,comando,{owner:donoPrincipal,authDir:pastaAuth})){
@@ -344,7 +350,7 @@ async function iniciar() {
         }
       }
       if(restricted)continue
-      if(aoVivo&&!historico&&/^\.vincular(?:\s|$)/i.test(comando)){if(!recentes.has(chave)){recentes.add(chave);await linkPlayer(sock,m,comando,donoPrincipal);}continue;}
+
       const prefix = prefixo(jid)
       const isCommand=comando.startsWith(prefix);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
