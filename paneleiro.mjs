@@ -51,7 +51,7 @@ export async function podeUsar(sock, key) {
   const sender = await remetente(sock, key)
   return (await temPermissaoDono(sender, donoJid, sock, key)) || (global.botLigado !== false && !(await muted(sock,key,sender)))
 }
-async function media(cmd, ctx) {
+export async function media(cmd, ctx) {
   const { info, reply, columbina, from } = ctx
   const msg = info.message.extendedTextMessage?.contextInfo?.quotedMessage || info.message
   const tipo = cmd === 'togif' || cmd === 'toimg' ? 'sticker' : msg.imageMessage ? 'image' : 'video'
@@ -59,7 +59,12 @@ async function media(cmd, ctx) {
   if (!item || item.viewOnce) return reply(tipo === 'sticker' ? 'Responda a uma figurinha.' : 'Envie ou marque uma foto ou vídeo comum.')
   if (cmd === 'sticker' && Number(item.seconds) > 13) return reply('Use um vídeo de até 13 segundos.')
   const partes = []
-  for await (const parte of await downloadContentFromMessage(item, tipo)) partes.push(parte)
+  let totalBytes=0
+  for await (const parte of await downloadContentFromMessage(item, tipo)) {
+    totalBytes+=parte.length
+    if(ctx.autoSticker&&totalBytes>8*1024*1024)throw Error('Auto Sticker: mídia acima de 8 MB')
+    partes.push(parte)
+  }
   const bytes = Buffer.concat(partes)
   // Static images: crop detected text unless the user requests the full image.
   if (cmd === 'sticker' && tipo === 'image') {
@@ -89,7 +94,7 @@ async function media(cmd, ctx) {
     fs.writeFileSync(input, bytes)
     let payload
     if (cmd === 'sticker') {
-      payload = { sticker: await gerarFigurinha(input, path.join(dir, 'fig.webp'), 13, 900 * 1024) }
+      payload = { sticker: await gerarFigurinha(input, path.join(dir, 'fig.webp'), ctx.autoSticker?10:13, 900 * 1024) }
     } else {
       const gif = cmd === 'togif'
       const output = path.join(dir, gif ? 'saida.mp4' : 'saida.png')

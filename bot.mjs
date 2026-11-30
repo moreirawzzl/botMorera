@@ -1,3 +1,5 @@
+import autoSticker from './hiyuki/arquivos/js/autosticker.js'
+import {media as convertMedia} from './paneleiro.mjs'
 import {cloudAuth,cloudAuthEnabled} from './cloud-auth.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import {startPlayerBridge,linkPlayer,isLinkCommand,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
@@ -106,6 +108,8 @@ function selecionar(jid,nome) {
 }
 setInterval(() => agenda.entregar(ativo).catch(e => console.log("Agenda:",e.message)), 15000).unref()
 let fila = Promise.resolve()
+let autoPending=0
+const autoSeen=new Set(),autoCooldown=new Map()
 let ffmpegDisponivel = await verificarFfmpeg()
 
 function salvar(dados = registro) {
@@ -348,6 +352,20 @@ async function iniciar() {
         const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid)).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
         await Promise.resolve(rankinggrupo.count(m)).catch(e=>console.error('Ranking compartilhado:',e.message))
+      }
+      // Auto Sticker: only new ordinary group media, bounded queue and no bot loops.
+      if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&autoSticker.enabled(jid)){
+        const item=conteudo?.imageMessage||conteudo?.videoMessage;
+        const key=jid+'/'+m.key.id;
+        if(item&&!item.viewOnce&&!m.message.viewOnceMessage&&!m.message.viewOnceMessageV2&&!m.message.viewOnceMessageV2Extension&&(!conteudo.videoMessage||(Number(item.seconds)>0&&Number(item.seconds)<=10))&&Number(item.fileLength||0)<=8*1024*1024&&!autoSeen.has(key)&&autoPending<3&&Date.now()-(autoCooldown.get(jid)||0)>=4000){
+          autoSeen.add(key);if(autoSeen.size>4096)autoSeen.delete(autoSeen.values().next().value);
+          autoCooldown.set(jid,Date.now());if(autoCooldown.size>4096)autoCooldown.delete(autoCooldown.keys().next().value);
+          autoPending++;
+          fila=fila.catch(()=>{}).then(async()=>{
+            if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donoPrincipal)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
+            await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:async()=>{}});
+          }).catch(e=>console.error('Auto Sticker:',e.message)).finally(()=>{autoPending--});
+        }
       }
       if (!comando) continue
       const emGrupo = jid?.endsWith('@g.us')
