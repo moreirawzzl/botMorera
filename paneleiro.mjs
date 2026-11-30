@@ -1,4 +1,4 @@
-import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName } from './extras.mjs'
+import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,6 +42,7 @@ async function remetente(sock, key) {
   return jids[0] || ''
 }
 export async function podeUsar(sock, key) {
+  if(await commercialOnly(sock,key))return false;
   const sender = await remetente(sock, key)
   return (await temPermissaoDono(sender, donoJid, sock, key)) || (global.botLigado !== false && !(await muted(sock,key,sender)))
 }
@@ -95,6 +96,7 @@ async function media(cmd, ctx) {
 }
 
 export async function comandoBase(sock, info, texto, limparPedidos) {
+  if(await commercialOnly(sock,info.key))return;
   const from = info.key.remoteJid
   const prefix = prefixo(from)
   if (!texto.startsWith(prefix)) return

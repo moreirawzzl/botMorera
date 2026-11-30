@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { randomInt } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import * as baileys from '@whiskeysockets/baileys'
 const {jidNormalizedUser,normalizeMessageContent,getDevice}=baileys
 const file = new URL('./hiyuki/database/mutes.json', import.meta.url)
@@ -68,6 +68,36 @@ async function permissaoDono(c) {
   salvarAutorizados(next)
   const id=[...ids].find(x=>x.endsWith('@s.whatsapp.net'))||[...ids][0]
   return c.reply((acao==='add'?'Acesso permanente salvo para ':'Acesso retirado de ')+id.split('@')[0]+'.')
+}
+const offFile=new URL('./hiyuki/database/commercial-only.json',import.meta.url)
+function readOff(){if(!fs.existsSync(offFile))return [];const d=JSON.parse(fs.readFileSync(offFile,'utf8'));if(!Array.isArray(d)||d.some(r=>!Array.isArray(r)||r.some(i=>typeof i!=='string'||!validOwnerId(i))))throw Error('Lista comercial inválida.');return d;}
+function saveOff(rows){const temp=new URL(offFile.href+'.'+randomUUID()+'.tmp');fs.mkdirSync(new URL('./hiyuki/database/',import.meta.url),{recursive:true});fs.writeFileSync(temp,JSON.stringify(rows,null,2),{mode:0o600});fs.renameSync(temp,offFile);}
+export function commercialOnlyIds(ids){return readOff().some(row=>row.some(i=>ids.has(norm(i))));}
+export async function commercialOnly(sock,key){
+ const rows=readOff();if(!rows.length)return false;
+ const direct=key.fromMe?[sock?.user?.id,sock?.user?.lid]:key.remoteJid?.endsWith('@g.us')?[key.participant,key.participantAlt]:[key.remoteJid,key.remoteJidAlt];
+ const ids=await ownerIds(sock,direct);
+ return rows.some(row=>row.some(i=>ids.has(i)));
+}
+async function offCommand(c,action){
+ const self=await ownerIds(c.columbina,[c.sender,...(c.info.key.fromMe?[c.columbina.user?.id,c.columbina.user?.lid]:c.isGroup?[c.info.key.participant,c.info.key.participantAlt]:[c.info.key.remoteJid,c.info.key.remoteJidAlt])]);
+ if(!self.has(norm(c.donoJid)))return c.reply('Somente o dono principal pode alterar este bloqueio.');
+ if(action==='offlist'){const rows=readOff();return c.reply(rows.length?'🔒 Somente atendimento comercial:\n'+rows.map(row=>(row.find(i=>i.endsWith('@s.whatsapp.net'))||row[0]).split('@')[0]).join('\n'):'Nenhuma pessoa em modo comercial.');}
+ const ctx=context(c),mentioned=ctx.mentionedJid||[];
+ if(mentioned.length>1)return c.reply('Marque apenas uma pessoa.');
+ const quoted=ctx.quotedMessage?await quotedAuthor(c):null;
+ const raw=c.args[0]||'';
+ let id=mentioned[0]||quoted?.id;
+ if(!id&&/^\+?\d{10,15}$/.test(raw)){const n=raw.replace(/^\+/,'');id=(n.length<=11&&!raw.startsWith('+')?'55':'')+n+'@s.whatsapp.net';}
+ if(!id)return c.reply('Use '+c.prefix+action+' @pessoa, informe o número ou responda a uma mensagem.');
+ const member=c.groupMembers.find(m=>[m.id,m.lid,m.phoneNumber].some(j=>norm(j)===norm(id)));
+ const ids=await ownerIds(c.columbina,[id,member?.id,member?.lid,member?.phoneNumber,...(quoted?authors.get(c.from+'/'+ctx.stanzaId)?.aliases||[]:[])]);
+ const protectedIds=await ownerIds(c.columbina,[c.donoJid,c.columbina.user?.id,c.columbina.user?.lid]);
+ if(!ids.size||[...ids].some(i=>protectedIds.has(i)))return c.reply('Não é possível bloquear o dono principal ou o próprio bot.');
+ const rows=readOff(),matched=rows.filter(row=>row.some(i=>ids.has(i))),next=rows.filter(row=>!matched.includes(row));
+ if(action==='off')next.push([...new Set([...ids,...matched.flat()])]);
+ saveOff(next);
+ return c.reply(action==='off'?'🔒 Usuário em modo OFF global. Somente .iniciar e atendimento comercial no privado.':'✅ Modo OFF removido. Outros bloqueios e permissões continuam valendo.');
 }
 async function canonical(sock,id) {
   id=norm(id)
@@ -154,6 +184,7 @@ export async function quoteImage(ctx){
 export function registerExtras(manager) {
   manager.commands.set('perm',plugin('perm','dono','Gerencia acesso aos comandos de dono',permissaoDono))
   const list=[
+    ...['off','on','offlist'].map(action=>plugin(action,'dono',({off:'Restringe pessoa ao atendimento comercial',on:'Remove restrição comercial',offlist:'Lista pessoas em modo OFF'})[action],c=>offCommand(c,action))),
     plugin('add','admin','Adiciona membro ou envia convite privado quando a adição é bloqueada',async c=>{
       if(!c.isGroup||!admin(c))return c.reply('Somente administradores em grupos.')
       if(!c.isBotAdm)return c.reply('O bot precisa ser administrador.')

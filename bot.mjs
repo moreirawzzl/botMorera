@@ -2,7 +2,7 @@ import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
 import rankinggrupo from './hiyuki/arquivos/js/rankinggrupo.js'
-import { rememberName, rememberContacts, temPermissaoDono } from './extras.mjs'
+import { rememberName, rememberContacts, temPermissaoDono, commercialOnly, commercialOnlyIds } from './extras.mjs'
 import agenda from './hiyuki/arquivos/js/agenda.js'
 import * as Baileys from '@whiskeysockets/baileys'
 import { createHash, randomUUID } from 'node:crypto'
@@ -213,8 +213,11 @@ async function iniciar() {
     fila = fila.then(async () => {
       const pedido = registro.pedidos[chave]
       if (!pedido || ativo !== sock || !responde(pedido.jid)) return
-      const vigente = () => responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
+      if(solicitacao?.key&&await commercialOnly(sock,solicitacao.key)){registro.pedidos[chave]=null;salvar();return}
+      const k=solicitacao?.key||{},senderIds=new Set((k.fromMe?[sock.user?.id,sock.user?.lid]:pedido.jid?.endsWith('@g.us')?[k.participant,k.participantAlt]:[k.remoteJid,k.remoteJidAlt]).filter(Boolean).map(Baileys.jidNormalizedUser))
+      for(const id of [...senderIds]){try{const map=sock.signalRepository?.lidMapping;const alias=id.endsWith('@lid')?await map?.getPNForLID?.(id):await map?.getLIDForPN?.(id);if(alias)senderIds.add(Baileys.jidNormalizedUser(alias));}catch{}}
+      const vigente = () => !commercialOnlyIds(senderIds) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
       if (pedido.video) {
         if (!ffmpegDisponivel) {
           ffmpegDisponivel = await verificarFfmpeg()
@@ -300,7 +303,9 @@ async function iniciar() {
       const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
+      const restricted=Boolean(comando)&&await commercialOnly(sock,m.key)
       const troca = /^\.(andrade|moreira|ambos)$/i.exec(comando)
+      if(restricted&&troca)continue
       if(troca){
         if(!aoVivo || historico || recentes.has(jid+'/'+m.key.id))continue
         recentes.add(jid+'/'+m.key.id)
@@ -331,12 +336,13 @@ async function iniciar() {
       const emGrupo = jid?.endsWith('@g.us')
       if (!emGrupo && !jid?.endsWith('@s.whatsapp.net') && !jid?.endsWith('@lid')) continue
       const chave = jid + '/' + m.key.id
-      if(!emGrupo&&aoVivo&&!historico&&(!m.key.fromMe||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4])$/i.test(comando))){
+      if(!emGrupo&&aoVivo&&!historico&&(!restricted||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4]|comprar arquivo|revender arquivo|por no meu grupo|colocar no meu grupo|por na minha comunidade|colocar na minha comunidade)$/i.test(comando))&&(!m.key.fromMe||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4])$/i.test(comando))){
         if(recentes.has(chave))continue;
         if(await commercial(sock,m,comando,{owner:donoPrincipal,authDir:pastaAuth})){
           recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);continue;
         }
       }
+      if(restricted)continue
       const prefix = prefixo(jid)
       const isCommand=comando.startsWith(prefix);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
