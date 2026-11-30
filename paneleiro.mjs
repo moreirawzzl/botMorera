@@ -1,3 +1,4 @@
+import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -155,7 +156,7 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   ctx.resolveName = id => resolveName(ctx,id)
   ctx.limparPedidos = limparPedidos
   ctx.media = cmd => media(cmd,ctx)
-  await plugin.execute(ctx)
+  await sharedDB.command(ctx,canonical,plugin)
 }
 
 export async function boasVindas(sock, { id, action, participants }) {

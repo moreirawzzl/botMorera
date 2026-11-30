@@ -1,3 +1,4 @@
+const shared=require('./shared-store')
 
 const {randomInt,randomUUID,createHash}=require('node:crypto')
 const fs=require('node:fs'),path=require('node:path')
@@ -10,8 +11,8 @@ const file=path.resolve(__dirname,'../../database/entretenimento.json')
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
 const pick=a=>a[randomInt(a.length)]
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
-const read=()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
-const save=d=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)}
+const read=()=>shared.read(file,{},()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{})
+const save=d=>shared.save(file,d,()=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)})
 const actions=['chegar atrasado','perder o celular','esquecer a senha','pagar mico','mandar áudio no grupo errado','dormir no rolê','rir na hora errada','errar uma conta básica','fingir que entendeu','pedir desconto','inventar desculpa','perder uma aposta','cantar errado','comprar coisa inútil','esquecer a carteira','discutir com o GPS','errar o caminho','sumir do mapa','falar merda','rir da própria piada','trocar nomes','quebrar a cara','passar raiva','fugir de uma conversa','dar um fora']
 const places=['no churrasco','no trabalho','na escola','na festa','no mercado','no ônibus','no jogo','no aniversário','na viagem','no casamento','no elevador','no shopping','na fila','no domingo','na reunião','na chamada de vídeo','no restaurante','no cinema','na academia','no primeiro encontro']
 const subjects=['pizza','hambúrguer','churrasco','truco','futebol','videogame','filme','série','funk','pagode','rock','samba','café','sorvete','praia','piscina','ônibus','metrô','carro','bicicleta','livro','podcast','celular','computador','notebook','teclado','mouse','cachorro','gato','papagaio','arroz','feijão','macarrão']

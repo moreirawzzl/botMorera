@@ -1,8 +1,9 @@
+const shared=require('./shared-store')
 const fs=require('node:fs'),path=require('node:path'),{randomInt,randomUUID}=require('node:crypto')
 const {members,match}=require('./resenhaMembros'),aura=require('./auraJogo'),{render}=require('./blackjackVisual')
 const file=path.resolve(__dirname,'../../database/blackjack.json')
-const read=()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
-const save=d=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)}
+const read=()=>shared.read(file,{},()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{})
+const save=d=>shared.save(file,d,()=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)})
 const value=c=>c.r==='A'?11:Math.min(Number(c.r)||10,10)
 const score=cards=>{let n=cards.reduce((s,c)=>s+value(c),0),a=cards.filter(c=>c.r==='A').length;while(n>21&&a-- >0)n-=10;return n}
 const canSplit=cards=>cards.length===2&&value(cards[0])===value(cards[1])

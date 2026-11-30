@@ -1,11 +1,12 @@
+const shared=require('./shared-store')
 const {wrap}=require('./moedaGrupo')
 const fs=require('node:fs'),path=require('node:path'),{randomInt,randomUUID}=require('node:crypto')
 const {words,quiz}=require('./auraDesafiosBanco')
 const {members,match,tag}=require('./resenhaMembros')
 const {gamePrize}=require('./auraJogo')
 const file=path.resolve(__dirname,'../../database/aura-desafios.json')
-const read=()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
-const save=d=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)}
+const read=()=>shared.read(file,{},()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{})
+const save=d=>shared.save(file,d,()=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)})
 const norm=s=>String(s).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ')
 function scramble(s){const a=[...s];for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a.join('')===s?s.slice(1)+s[0]:a.join('')}
 function display(type,r,prefix){

@@ -1,3 +1,4 @@
+import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import {startPlayerBridge,linkPlayer,isLinkCommand,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
 import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
@@ -19,6 +20,7 @@ import {
   temAudio, duracao, gerarAudio, gerarFigurinha
 } from './lib.mjs'
 
+await sharedDB.ready()
 const makeWASocket = Baileys.default || Baileys.makeWASocket
 const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = Baileys
 
@@ -342,7 +344,7 @@ async function iniciar() {
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
         const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid)).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
-        rankinggrupo.count(m)
+        await Promise.resolve(rankinggrupo.count(m)).catch(e=>console.error('Ranking compartilhado:',e.message))
       }
       if (!comando) continue
       const emGrupo = jid?.endsWith('@g.us')

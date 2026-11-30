@@ -1,7 +1,8 @@
+const shared=require('./shared-store')
 const fs=require('node:fs'),path=require('node:path'),{randomInt}=require('node:crypto')
 const file=path.resolve(__dirname,'../../database/aura-jogo.json')
-function read(){return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}}
-function save(d){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)}
+function read(){return shared.read(file,{},()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{})}
+function save(d){return shared.save(file,d,()=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)})}
 const cooldown=5*60*1000
 const groupIds=new WeakMap();
 function reward(groupId,key,fallback){const n=globalThis.paneleiroCustomization?.(groupId)?.[key];return Number.isSafeInteger(n)&&n>=0&&n<=1000000?n:fallback;}

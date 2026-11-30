@@ -1,21 +1,22 @@
+const shared=require('./shared-store')
 const fs = require('node:fs')
 const path = require('node:path')
 const file = path.resolve(__dirname, '../../database/ranking-corno.json')
 
-function load() {
+function load() {return shared.read(file,{},()=>{
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code !== 'ENOENT') console.error('Ranking corno:', error.message)
     return {}
   }
-}
+})}
 
-function save(data) {
+function save(data) {return shared.save(file,data,()=>{
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file + '.tmp', JSON.stringify(data))
   fs.renameSync(file + '.tmp', file)
-}
+})}
 
 function add(groupId, ids, amount = 1) {
   if (!Number.isSafeInteger(amount) || amount < 1) {

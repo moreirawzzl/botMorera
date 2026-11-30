@@ -1,3 +1,4 @@
+const shared=require('./shared-store')
 const {wrap}=require('./moedaGrupo')
 const {chooseMove}=require('./velhaIA')
 const fs = require('node:fs')
@@ -51,7 +52,7 @@ async function executar(ctx, acao, destino = arquivo) {
   if (!aposta && alvo?.endsWith('@lid')) alvo = await columbina.signalRepository?.lidMapping?.getPNForLID(alvo) || alvo
   alvo = normalizar(alvo)
   const ids = acao === 'velha' ? await identidades(ctx) : new Set([sender])
-  const ler = () => fs.existsSync(destino) ? JSON.parse(fs.readFileSync(destino,'utf8')) : { jogos:{}, pontos:{}, feitos:{} }
+  const ler = () => shared.read(destino,{jogos:{},pontos:{},feitos:{}},()=>fs.existsSync(destino) ? JSON.parse(fs.readFileSync(destino,'utf8')) : { jogos:{}, pontos:{}, feitos:{} })
   const anterior = acao === 'velha' && !alvo && ler().jogos[from]
   if (anterior && !anterior.jogadores.some(id => ids.has(normalizar(id))) && columbina.groupMetadata) {
     const grupo = await columbina.groupMetadata(from)
@@ -74,8 +75,7 @@ async function executar(ctx, acao, destino = arquivo) {
   const enviar = (text, mentions = []) => columbina.sendMessage(from,{text,mentions},{quoted:info})
   function salvar() {
     estado.feitos[chave] = true
-    fs.writeFileSync(destino+'.tmp',JSON.stringify(estado))
-    fs.renameSync(destino+'.tmp',destino)
+    shared.save(destino,estado,()=>{fs.writeFileSync(destino+'.tmp',JSON.stringify(estado));fs.renameSync(destino+'.tmp',destino)})
   }
   if (acao === 'ranking') {
     const lista = Object.entries(estado.pontos).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).slice(0,10)
