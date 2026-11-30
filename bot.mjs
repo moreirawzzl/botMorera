@@ -1,4 +1,4 @@
-import {startPlayerBridge,linkPlayer,isRemoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
+import {startPlayerBridge,linkPlayer,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
 import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
@@ -215,10 +215,10 @@ async function iniciar() {
       const pedido = registro.pedidos[chave]
       if (!pedido || ativo !== sock || !responde(pedido.jid)) return
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
-      if(solicitacao?.key&&await commercialOnly(sock,solicitacao.key)){registro.pedidos[chave]=null;salvar();return}
+      if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donoPrincipal))){registro.pedidos[chave]=null;salvar();return}
       const k=solicitacao?.key||{},senderIds=new Set((k.fromMe?[sock.user?.id,sock.user?.lid]:pedido.jid?.endsWith('@g.us')?[k.participant,k.participantAlt]:[k.remoteJid,k.remoteJidAlt]).filter(Boolean).map(Baileys.jidNormalizedUser))
       for(const id of [...senderIds]){try{const map=sock.signalRepository?.lidMapping;const alias=id.endsWith('@lid')?await map?.getPNForLID?.(id):await map?.getLIDForPN?.(id);if(alias)senderIds.add(Baileys.jidNormalizedUser(alias));}catch{}}
-      const vigente = () => !commercialOnlyIds(senderIds) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
+      const vigente = () => !commercialOnlyIds(senderIds) && (senderIds.has(donoPrincipal)||k.fromMe||!remoteBlocked(senderIds)) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
       if (pedido.video) {
         if (!ffmpegDisponivel) {
           ffmpegDisponivel = await verificarFfmpeg()
