@@ -1,0 +1,38 @@
+# Deploy with Docker Compose on a Linux VPS. No public inbound ports.
+# Second session is intentionally opt-in AFTER shared database and routing verification.
+x-bot: &bot
+  build: .
+  image: paneleiro-bot:local
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+services:
+  moreira:
+    <<: *bot
+    env_file:
+      - .env.moreira
+    volumes:
+      - moreira-auth:/app/auth
+      - moreira-database:/app/hiyuki/database
+      - moreira-json:/app/hiyuki/arquivos/json
+  andrade:
+    <<: *bot
+    profiles: ["second-session"]
+    env_file:
+      - .env.andrade
+    volumes:
+      - andrade-auth:/app/auth
+      - andrade-database:/app/hiyuki/database
+      - andrade-json:/app/hiyuki/arquivos/json
+volumes:
+  moreira-auth:
+  moreira-database:
+  moreira-json:
+  andrade-auth:
+  andrade-database:
+  andrade-json:
