@@ -138,7 +138,12 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
       if (!cmds.length) return ''
       return '╭─ *'+(titulos[cat]||cat.toUpperCase())+'*\n'+cmds.map(c=>'│ '+prefix+c.name+' — '+(c.description||'Comando')).join('\n')+'\n╰─────────────'
     }).filter(Boolean)
-    return reply(['╔═══ ♛ *'+(brand?.name||'BOT PANELEIRO')+'* ═══╗\n🟢 '+(brand?.description||'Online')+' • Prefixo: '+prefix+'\n╚══════════════════╝', ...secoes, custom.menuFooter||'',custom.signature||'', '_Base Hiyuki por MisheruModz_'].join('\n\n'))
+    const text = ['╔═══ ♛ *'+(custom.menuTitle||brand?.name||'BOT PANELEIRO')+'* ═══╗\n🟢 '+(brand?.description||'Online')+' • Prefixo: '+prefix+'\n╚══════════════════╝', ...secoes, custom.menuFooter||'',custom.signature||'', '_Base Hiyuki por MisheruModz_'].join('\n\n')
+    if (brand?.image && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(brand.image) && brand.image.length <= 240000) {
+      const image = Buffer.from(brand.image.split(',')[1], 'base64')
+      if (image.length <= 175000) return sock.sendMessage(from,{image},{quoted:info}).catch(()=>{}).then(()=>reply(text))
+    }
+    return reply(text)
   }
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
