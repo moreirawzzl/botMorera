@@ -1,3 +1,4 @@
+import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
 import fs from 'node:fs'
@@ -99,7 +100,7 @@ async function media(cmd, ctx) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
-export async function comandoBase(sock, info, texto, limparPedidos) {
+export async function comandoBase(sock, info, texto, limparPedidos, shortcutScope=false) {
   if(await commercialOnly(sock,info.key))return;
   const from = info.key.remoteJid
   const prefix = prefixo(from)
@@ -108,6 +109,18 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   if (!token) return
   const reply = text => sock.sendMessage(from, { text }, { quoted: info })
   const custom=extra(from),original=token.toLowerCase();
+  if(!shortcutScope&&isGameShortcut(original)&&!manager.ObterComando(original)&&!custom.aliases?.some(x=>x.name===original)&&!custom.custom?.some(x=>x.name===original)){
+    if(!(await podeUsar(sock,info.key)))return;
+    const sender=await remetente(sock,info.key);
+    const c={columbina:sock,from,info,prefix,reply,sender,isGroup:from.endsWith('@g.us')};
+    return sharedDB.command(c,'game-shortcut',{category:'resenha',execute:async scoped=>{
+      const result=await resolveGameShortcut(scoped,original,args);
+      if(result.usage)return scoped.reply('Use '+prefix+original+(['investigar','pista','interrogar','acusar','jogar'].includes(original)?' 1':'')+'.');
+      if(!result.matches.length)return scoped.reply('Nenhuma partida compatível ativa para este comando nesta conversa.');
+      if(result.matches.length>1)return scoped.reply('Você tem mais de um jogo compatível. Escolha: '+result.matches.map(m=>prefix+m.text).join(' ou ')+'.');
+      return comandoBase(scoped.columbina,info,prefix+result.matches[0].text,limparPedidos,true);
+    }});
+  }
   const existing=manager.ObterComando(original);
   const alias=!existing&&custom.aliases?.find(x=>x.name===original);
   const resolved=alias?.target||original;
@@ -156,7 +169,8 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   ctx.resolveName = id => resolveName(ctx,id)
   ctx.limparPedidos = limparPedidos
   ctx.media = cmd => media(cmd,ctx)
-  await sharedDB.command(ctx,canonical,plugin)
+  if(shortcutScope)await plugin.execute(ctx)
+  else await sharedDB.command(ctx,canonical,plugin)
 }
 
 export async function boasVindas(sock, { id, action, participants }) {

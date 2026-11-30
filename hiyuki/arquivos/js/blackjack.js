@@ -37,4 +37,5 @@ async function execute(c){
  if(q==='separar'){if(s.hands.length!==1||!canSplit(h.cards))return c.reply('Separe apenas duas cartas iniciais de mesmo valor, uma vez por partida.');s.pending={op:'split',amount:h.bet};save(d);const r=applyPending();if(r.error)return c.reply(r.error);return advance();}
  return display();
 }
-module.exports={score,canSplit,outcome,execute(c){const prev=queues.get(c.from)||Promise.resolve();const next=prev.catch(()=>{}).then(()=>execute(c));queues.set(c.from,next);return next.finally(()=>{if(queues.get(c.from)===next)queues.delete(c.from)})}}
+async function shortcutActive(c){if(!c.isGroup)return false;const me=await match(c,await members(c),c.sender);const s=me&&read()[c.from]?.active?.[me.id];return Boolean(s&&(s.expires>Date.now()||s.pending||s.results));}
+module.exports = {shortcutActive,score,canSplit,outcome,execute(c){const prev=queues.get(c.from)||Promise.resolve();const next=prev.catch(()=>{}).then(()=>execute(c));queues.set(c.from,next);return next.finally(()=>{if(queues.get(c.from)===next)queues.delete(c.from)})}}

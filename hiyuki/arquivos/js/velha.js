@@ -202,4 +202,5 @@ async function executar(ctx, acao, destino = arquivo) {
   salvar()
   return enviar(tabuleiro(jogo)+'\n'+resultado,jogadores)
 }
-module.exports = { executar }
+async function shortcutActive(c,action){const d=shared.read(arquivo,{jogos:{}},()=>fs.existsSync(arquivo)?JSON.parse(fs.readFileSync(arquivo,'utf8')):{jogos:{}});const g=d.jogos?.[c.from];if(!g)return false;const ids=await identidades(c);if(c.isGroup&&c.columbina.groupMetadata){const meta=await c.columbina.groupMetadata(c.from);for(const m of meta.participants){const a=[m.id,m.lid,m.phoneNumber].filter(Boolean).map(normalizar);if(a.some(id=>ids.has(id)))a.forEach(id=>ids.add(id));}}return action==='aceitar'?!g.aceito&&ids.has(normalizar(g.jogadores[1])):g.jogadores.some(id=>ids.has(normalizar(id)))&&(action==='cancelar'||g.aceito);}
+module.exports = {shortcutActive, executar }
