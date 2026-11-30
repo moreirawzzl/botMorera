@@ -1,3 +1,4 @@
+const shared=require('./shared-store')
 const fs=require('node:fs'),path=require('node:path'),{randomInt,randomUUID}=require('node:crypto')
 const {members,match,tag}=require('./resenhaMembros')
 const {gamePrize}=require('./auraJogo')
@@ -10,8 +11,8 @@ const cases=[
 {title:'O relógio do camarim',place:'Estúdio',story:'Um relógio de coleção foi retirado de um armário durante uma sessão de fotos.',people:[['Noa','Modelo','Fiquei no cenário.'],['Gui','Assistente','Organizei os cabos no corredor.'],['Eva','Figurinista','Não abri o armário.']],clues:[['Controle de armário','O código temporário atribuído a Eva foi usado no horário do sumiço.','key'],['Etiqueta de transporte','A caixa de Eva leva a etiqueta de inventário do relógio desaparecido.','box'],['Registro de gravação','Noa e Gui aparecem juntos na gravação externa durante o acesso.','badge']],culprit:2,reason:'O código de Eva e a etiqueta da caixa contradizem seu depoimento.'},
 {title:'A miniatura rara',place:'Feira de colecionadores',story:'Uma miniatura numerada desapareceu de um mostruário fechado.',people:[['Rafa','Vendedor','Não retirei nenhuma peça.'],['Lia','Visitante','Estava no caixa.'],['Dan','Expositor','Estava fotografando meu estande.']],clues:[['Inventário','Rafa assinou a retirada da miniatura número 042 sem registrar devolução.','paper'],['Registro do caixa','Lia permaneceu no caixa durante a retirada.','badge'],['Fotografia de estoque','A miniatura 042 aparece na caixa de transporte de Rafa.','box']],culprit:0,reason:'O inventário e a imagem identificam a mesma peça na caixa de Rafa.'}
 ]
-const read=()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
-function save(d){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)}
+const read=()=>shared.read(file,{},()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{})
+function save(d){shared.save(file,d,()=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)})}
 const xml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]))
 function lines(s,n=49){let out=[],line='';for(const word of s.split(/\s+/)){if(line&&(line+' '+word).length>n){out.push(line);line=''}line+=(line?' ':'')+word}if(line)out.push(line);return out}
 async function image(c,k,s,index){

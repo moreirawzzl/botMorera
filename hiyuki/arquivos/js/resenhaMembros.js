@@ -2,7 +2,14 @@ function norm(id){return typeof id==='string'?id.replace(/:\d+@/,'@'):''}
 function valid(id){return /^\d+@(lid|s\.whatsapp\.net)$/.test(norm(id))}
 async function members(c){
  const meta=await c.columbina.groupMetadata(c.from)
- return meta.participants.map(p=>({id:norm(p.id||p.lid||p.phoneNumber),aliases:[p.id,p.lid,p.phoneNumber].map(norm).filter(valid)})).filter(p=>valid(p.id))
+ const rows=meta.participants.map(p=>({id:norm(p.id||p.lid||p.phoneNumber),aliases:[...new Set([p.id,p.lid,p.phoneNumber].map(norm).filter(valid))]})).filter(p=>valid(p.id))
+ // Prefer the same LID on both sessions, matching the shared Aura records.
+ if(require('./shared-store').enabled)for(const row of rows){
+   let lid=row.aliases.find(id=>id.endsWith('@lid'));
+   if(!lid){const pn=row.aliases.find(id=>id.endsWith('@s.whatsapp.net'));try{const mapped=norm(await c.columbina.signalRepository?.lidMapping?.getLIDForPN?.(pn));if(valid(mapped)&&mapped.endsWith('@lid')){lid=mapped;row.aliases.push(mapped)}}catch{}}
+   if(lid)row.id=lid;
+ }
+ return rows
 }
 async function match(c,rows,input){
  const id=norm(input)

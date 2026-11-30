@@ -1,3 +1,4 @@
+const shared=require('./shared-store')
 const {randomInt,randomUUID}=require('node:crypto')
 const {members,match,tag}=require('./resenhaMembros')
 const {gamePrize}=require('./auraJogo')
@@ -6,17 +7,25 @@ const ranks=['4','5','6','7','Q','J','K','A','2','3'],suits=['♦','♠','♥','
 function deck(){const d=ranks.flatMap(r=>suits.map(s=>({r,s})));for(let i=d.length-1;i>0;i--){const j=randomInt(i+1);[d[i],d[j]]=[d[j],d[i]]}return d}
 function strength(c,vira){const m=ranks[(ranks.indexOf(vira.r)+1)%10];return c.r===m?10+suits.indexOf(c.s):ranks.indexOf(c.r)}
 const label=c=>c.r+c.s
-const games=new Map(),queues=new Map()
+const localGames=new Map(),queues=new Map()
+const gameFile='truco-paulista.json';
+const games={get(id){return shared.enabled?shared.read(gameFile,{},()=>({}))[id]:localGames.get(id)},set(id,value){if(!shared.enabled)return localGames.set(id,value);const d=shared.read(gameFile,{},()=>({}));d[id]=value;shared.save(gameFile,d,()=>{})},delete(id){if(!shared.enabled)return localGames.delete(id);const d=shared.read(gameFile,{},()=>({}));delete d[id];shared.save(gameFile,d,()=>{})}};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 function deal(g){const d=deck();g.hands=[d.splice(0,3),d.splice(0,3)];g.vira=d.pop();g.table=[];g.lastTable=[];g.rounds=[];g.turn=g.lead;g.first=g.lead;g.value=1;g.raise=null;g.raisedBy=null;g.phase='play';g.expires=Date.now()+180000}
 function handWinner(rounds,first){const a=rounds.filter(x=>x===0).length,b=rounds.filter(x=>x===1).length;if(a>=2)return 0;if(b>=2)return 1;if(rounds.length===2&&rounds.includes(-1)){const win=rounds.find(x=>x!==-1);if(win!==undefined)return win}if(rounds.length===3){if(a>b)return 0;if(b>a)return 1;return rounds.find(x=>x!==-1)??first}return null}
 async function execute(c){
+ let current;
+ try { return await executeGame(c,g=>{current=g}); }
+ finally { if(shared.enabled&&current&&games.get(c.from)?.id===current.id)games.set(c.from,current); }
+}
+async function executeGame(c,track){
  if(!c.isGroup)return c.reply('Inicie o Truco no grupo. As cartas são enviadas no privado.')
  const rows=await members(c),me=await match(c,rows,c.sender);if(!me)return c.reply('Não encontrei seu jogador.')
  const cmd=c.prefix+'truco',q=c.q.trim().toLowerCase(),send=(text,mentions=[])=>c.columbina.sendMessage(c.from,{text,mentions},{quoted:c.info})
  if(q==='ajuda'||q==='regras')return c.reply('🃏 COMO JOGAR TRUCO\n\n1. Cada jogador recebe 3 cartas. As suas chegam no privado.\n2. O vira determina a manilha: a próxima carta na sequência.\n3. Ordem comum (fraca → forte): 4, 5, 6, 7, Q, J, K, A, 2, 3.\n4. Manilhas vencem todas as comuns. Naipes da manilha: ♦ < ♠ < ♥ < ♣.\n5. Cada carta jogada disputa uma vaza. Ganhe duas vazas para vencer a mão (empates têm regras próprias).\n6. A mão começa valendo 1; pode aumentar para 3, 6, 9 e 12. A partida termina ao atingir 12 pontos.\n\n'+cmd+' — começar\n'+cmd+' 1 / 2 / 3 — jogar a carta numerada\n'+cmd+' pedir — aumentar na sua vez\n'+cmd+' aceitar / correr / aumentar — responder ao bot\n'+cmd+' status — ver mesa e receber cartas\n'+cmd+' desistir — sair\n\nVersão individual simplificada, sem mão de onze.')
  let g=games.get(c.from);if(g&&g.expires<Date.now()){games.delete(c.from);g=null}
- if(!g){if(q&&q!=='bot')return c.reply('Comece com '+cmd+' bot.');g={id:randomUUID(),player:me.id,score:[0,0],lead:randomInt(2)};deal(g);games.set(c.from,g);return announce(c,g,cmd,send)}
+ if(!g){if(q&&q!=='bot')return c.reply('Comece com '+cmd+' bot.');g={id:randomUUID(),player:me.id,score:[0,0],lead:randomInt(2)};deal(g);games.set(c.from,g);track(g);return announce(c,g,cmd,send)}
+ track(g);
  if(g.player!==me.id)return c.reply('Já existe uma partida neste grupo. Aguarde o jogador terminar.')
  if(q==='desistir'){games.delete(c.from);return c.reply('Partida encerrada.')}
  if(!q||q==='status')return announce(c,g,cmd,send,true)
