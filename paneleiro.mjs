@@ -2,6 +2,7 @@ import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName, com
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { downloadContentFromMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
 import Manager from './hiyuki/comandos.js'
 import MenuSystem from './hiyuki/arquivos/js/menuSystem.js'
@@ -10,6 +11,8 @@ import { cropStickerText } from './sticker-text.mjs'
 
 const configFile = new URL('./hiyuki/database/config.json', import.meta.url)
 const jsonDir = new URL('./hiyuki/arquivos/json/', import.meta.url)
+const unknownCommandAudioPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'hiyuki', 'arquivos', 'media', 'esse-comando-n-existe.m4a')
+const unknownCommandAudioGroup = process.env.UNKNOWN_COMMAND_AUDIO_GROUP_ID?.trim()
 fs.mkdirSync(jsonDir, { recursive: true })
 const config = () => JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''))
 const { NumeroDoDono, NomeDoBot } = config()
@@ -108,7 +111,7 @@ export async function comandoBase(sock, info, texto, limparPedidos) {
   const alias=!existing&&custom.aliases?.find(x=>x.name===original);
   const resolved=alias?.target||original;
   const plugin=manager.ObterComando(resolved);
-  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key))return reply(own.reply);return reply(custom.unknownReply||'Comando não encontrado. Consulte '+prefix+'menu.');}
+  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key))return reply(own.reply);if(unknownCommandAudioGroup&&from===unknownCommandAudioGroup&&fs.existsSync(unknownCommandAudioPath)){try{return await sock.sendMessage(from,{audio:fs.readFileSync(unknownCommandAudioPath),mimetype:'audio/mp4',ptt:false},{quoted:info})}catch(e){console.error('Áudio de comando inexistente:',e.message)}}return reply(custom.unknownReply||'Comando não encontrado. Consulte '+prefix+'menu.');}
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
