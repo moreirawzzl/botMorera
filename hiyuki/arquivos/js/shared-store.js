@@ -47,4 +47,4 @@ async function command(ctx,canonical,plugin){
  for(const send of pending)await send();
  }catch(err){if(claimed&&!committed)await rpc('paneleiro_release',{p_token:lease}).catch(()=>{});throw err}
 }
-module.exports={enabled,read,save,rank,count,ready,command,sharedCommand};
+module.exports={enabled,read,save,rank,count,ready,command,sharedCommand,rpc,request};

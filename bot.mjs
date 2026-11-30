@@ -1,3 +1,4 @@
+import {cloudAuth,cloudAuthEnabled} from './cloud-auth.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import {startPlayerBridge,linkPlayer,isLinkCommand,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
 import { commercial } from './commercial.mjs'
@@ -201,8 +202,9 @@ async function processarVideo(sock, m, jid, vigente, solicitacao) {
   }
 }
 
+let cloudState;
 async function iniciar() {
-  const { state, saveCreds } = await useMultiFileAuthState(pastaSessao)
+  const { state, saveCreds } = cloudAuthEnabled ? (cloudState ||= await cloudAuth(Baileys)) : await useMultiFileAuthState(pastaSessao)
   const sock = makeWASocket({ auth: state, logger })
   let conectadoEm
   const sendOriginal = sock.sendMessage.bind(sock)
@@ -255,14 +257,14 @@ async function iniciar() {
     }).catch(e => console.log('Pedido pendente:', e.message))
   }
 
-  sock.ev.on('creds.update', saveCreds)
+  sock.ev.on('creds.update', () => Promise.resolve(saveCreds()).catch(()=>{console.error('Não foi possível salvar credenciais');if(cloudAuthEnabled)process.exit(1)}))
   sock.ev.on('contacts.upsert', rememberContacts)
   sock.ev.on('contacts.update', rememberContacts)
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
     if (qr){panelConnection='qr';panelStatus();qrcode.generate(qr, { small: true });}
     if (connection === 'open') {
-      if (novoPareamento) {
+      if (novoPareamento && !cloudAuthEnabled) {
         fs.writeFileSync(seletorSessao + '.tmp', path.basename(pastaSessao))
         fs.renameSync(seletorSessao + '.tmp', seletorSessao)
       }
@@ -271,6 +273,7 @@ async function iniciar() {
       panelConnection='online';panelStatus();void panelInventory(sock);
       const id = Baileys.jidNormalizedUser(sock.user.id)
       papel = id === donoPrincipal ? 'moreira' : 'andrade'
+      if(cloudAuthEnabled&&papel!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
       console.log('Sessao:',papel,'| roteamento por grupo ativado')
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
@@ -286,7 +289,7 @@ async function iniciar() {
       } else if (code === DisconnectReason.loggedOut) {
         console.log('Sessao encerrada no celular. Inicie com --parear para conectar novamente.')
       } else {
-        iniciar()
+        setTimeout(()=>iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)}),3000)
       }
     }
   })
@@ -425,7 +428,7 @@ console.log('Arquivo do bot:', fileURLToPath(import.meta.url))
 if (process.argv.includes('--limpar-pedidos')) {
   console.log('Pedidos removidos:', limparPedidos())
 } else {
-  iniciar()
+  await iniciar()
 }
 
 startPlayerBridge();
