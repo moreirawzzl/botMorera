@@ -1,3 +1,4 @@
+import {ia} from './ia-chat.mjs'
 import {welcomeStore,welcomeMessage,deliverWelcome} from './welcome-service.mjs'
 import {permanentOwners} from './owner-policy.mjs'
 import {memberCheck,manageMember} from './member-access.mjs'
@@ -27,6 +28,7 @@ export const nomeBot = NomeDoBot
 const manager = new Manager()
 manager.carregarPlugins()
 registerExtras(manager)
+manager.commands.set('ia',{name:'ia',category:'inteligencia-ia',description:'Conversa com IA. Use ia on/off ou ia sua pergunta.',execute:ia.execute})
 manager.commands.set('limites',{name:'limites',category:'admin',description:'Administra limites diários e comandos por membro.',execute:manageMember})
 manager.commands.set('figaudio', { name: 'figaudio', description: 'Cria figurinha com som', category: 'cmds-aleatorios' })
 const canonicalName=name=>manager.ObterComando(name)?.originalName||manager.ObterComando(name)?.name||name;
@@ -112,7 +114,7 @@ export async function media(cmd, ctx) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
-export async function comandoBase(sock, info, texto, limparPedidos, shortcutScope=false) {
+export async function comandoBase(sock, info, texto, limparPedidos, shortcutScope=false, iaContinuation=false) {
   if(await commercialOnly(sock,info.key))return;
   const from = info.key.remoteJid
   const prefix = prefixo(from)
@@ -179,6 +181,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, donosJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
+  ctx.iaContinuation = iaContinuation;
   ctx.rawArgs = texto.slice(prefix.length).trim().replace(/^\S+\s*/, '');
   ctx.welcomeSettings=welcomeStore;
   ctx.welcomePreview=(member,template)=>welcomeMessage(sock,from,member,template);

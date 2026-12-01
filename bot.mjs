@@ -1,3 +1,4 @@
+import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
 import {memberCheck} from './member-access.mjs'
 import autoSticker from './hiyuki/arquivos/js/autosticker.js'
@@ -356,6 +357,17 @@ async function iniciar() {
             await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:async()=>{}});
           }).catch(e=>console.error('Auto Sticker:',e.message)).finally(()=>{autoPending--});
         }
+      }
+      // Only replies to known IA messages start a conversation turn; no group-wide AI listener.
+      if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&comando&&!comando.startsWith(prefixo(jid))&&ia.matches(jid,quoteId({...m,message:conteudo}))){
+        const key=jid+'/'+m.key.id;
+        if(restricted||panelDenied(jid)||recentes.has(key))continue;
+        recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);
+        const start=Date.now();let failed=false;
+        try{await comandoBase(sock,{...m,message:conteudo},prefixo(jid)+'ia '+comando,limparPedidos,false,true);}
+        catch(e){failed=true;console.error('IA:',e.message);}
+        finally{recordOperation('ia',Date.now()-start,failed);panelSend({type:'panel-command',jid,ms:Date.now()-start,heavy:false});}
+        continue;
       }
       if (!comando) continue
       const emGrupo = jid?.endsWith('@g.us')

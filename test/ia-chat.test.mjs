@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createAI} from '../ia-chat.mjs';
+const group='123@g.us',other='456@g.us';
+function setup(t,{limit=100,key='test',request}={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ia-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let time=Date.now(),seq=0;const sent=[],calls=[];
+ const ai=createAI({file:path.join(dir,'state.json'),now:()=>time,key:()=>key,limit:()=>String(limit),request:request|| (async(url,opts)=>{calls.push(JSON.parse(opts.body));return {ok:true,json:async()=>({output:[{type:'message',content:[{type:'output_text',text:'Resposta '+calls.length}]}]})};})});
+ const context=(text='',quoted=null,opts={})=>({from:group,prefix:'.',q:text,sender:'test',isDono:true,info:{message:{extendedTextMessage:{contextInfo:{stanzaId:quoted}}}},reply:async text=>{const id='r'+(++seq);sent.push({id,text});return {key:{id}};},...opts});
+ return {ai,sent,calls,context,advance:()=>time+=4000};
+}
+test('off by default, owner enables and reply id is isolated to group',async t=>{const x=setup(t);assert.equal(x.ai.enabled(group),false);await x.ai.execute(x.context('on'));assert.equal(x.ai.matches(group,x.sent[0].id),true);assert.equal(x.ai.matches(other,x.sent[0].id),false);assert.equal(x.calls.length,0);});
+test('reply keeps prior turns and only known ids match',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('Meu nome é João',x.sent[0].id,{iaContinuation:true}));x.advance();await x.ai.execute(x.context('Qual meu nome?',x.sent[1].id,{iaContinuation:true}));assert.deepEqual(x.calls[1].input.map(x=>x.role),['user','assistant','user']);assert.equal(x.calls[1].input[0].content,'Meu nome é João');assert.equal(x.calls[1].store,false);assert.equal(x.ai.matches(group,'unknown'),false);});
+test('off invalidates old replies and prevents further model calls',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('off'));assert.equal(x.ai.matches(group,x.sent[0].id),false);await x.ai.execute(x.context('hello',x.sent[0].id,{iaContinuation:true}));assert.equal(x.calls.length,0);});
+test('admin only controls enable',async t=>{const x=setup(t);await x.ai.execute(x.context('on',null,{isDono:false,isAdm:false}));assert.equal(x.ai.enabled(group),false);});
+test('missing API key prevents enabling',async t=>{const x=setup(t,{key:''});await x.ai.execute(x.context('on'));assert.equal(x.ai.enabled(group),false);});
+test('daily request limit applied before provider call',async t=>{const x=setup(t,{limit:1});await x.ai.execute(x.context('on'));await x.ai.execute(x.context('primeira'));x.advance();await x.ai.execute(x.context('segunda'));assert.equal(x.calls.length,1);assert.match(x.sent.at(-1).text,/limite diário/);});
+test('ordinary reply text off does not change settings',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('off',x.sent[0].id,{iaContinuation:true}));assert.equal(x.ai.enabled(group),true);assert.equal(x.calls.length,1);});
