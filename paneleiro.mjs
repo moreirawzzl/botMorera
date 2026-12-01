@@ -33,7 +33,10 @@ export function groupBrand(jid){const b=groupPolicies.get(jid)?.brand;return b&&
 globalThis.paneleiroCurrency=jid=>groupBrand(jid)?.currency;
 globalThis.paneleiroCustomization=jid=>groupBrand(jid)?.customization;
 const extra=jid=>groupBrand(jid)?.customization||{};
-export async function groupCommandAllowed(sock,info,name){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins')return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donoJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
+const commandAliases={fig:'sticker',s:'sticker',jogodavelha:'velha','auto-sticker':'autosticker'};
+const canonicalName=name=>Object.hasOwn(commandAliases,name)?commandAliases[name]:name;
+const commandDisabled=(list,name)=>Array.isArray(list)&&list.some(x=>canonicalName(x)===canonicalName(name));
+export async function groupCommandAllowed(sock,info,name){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(commandDisabled(policy?.disabledCommands,canonical))return false;if(!Object.entries(c.permissions||{}).some(([k,v])=>canonicalName(k)===canonicalName(canonical)&&v==='admins'))return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donoJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
 export function prefixo(jid) {
   const custom=groupBrand(jid)?.prefix;if(custom)return custom;
   return manager.ObterPrefixoGrupo(jid) || config().prefix
@@ -144,7 +147,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
   const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
   if(!await groupCommandAllowed(sock,info,resolved))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
-  if(canonical!=='limites'&&!isDono){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
+  if(canonical!=='limites'){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
   if (plugin.category === 'resenha' && !(brand?brand.resenha:manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
@@ -159,7 +162,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     const categorias = categoria ? [categoria] : manager.categories.filter(c => c !== 'menu' && (c !== 'admin' || isAdm) && (c !== 'dono' || isDono))
     const titulos = {'cmds-aleatorios':'🎮 ENTRETENIMENTO & MÍDIA',admin:'🛡️ ADMINISTRAÇÃO',dono:'👑 PROPRIETÁRIO',resenha:'😂 RESENHA',premium:'💎 PREMIUM',downloads:'📥 DOWNLOADS',efeitos:'✨ EFEITOS',midias:'🎨 MÍDIAS','inteligencia-ia':'🤖 IA',rpg:'🎲 RPG'}
     const secoes = categorias.map(cat => {
-      const cmds = menus.getCommandsByFolder(cat).filter(c=>!disabled.includes(c.name)&&(custom.permissions?.[c.name]!=='admins'||isAdm)).sort((a,b)=>a.name.localeCompare(b.name))
+      const cmds = menus.getCommandsByFolder(cat).filter(c=>!commandDisabled(disabled,c.name)&&(!Object.entries(custom.permissions||{}).some(([k,v])=>canonicalName(k)===canonicalName(c.name)&&v==='admins')||isAdm)).sort((a,b)=>a.name.localeCompare(b.name))
       if (!cmds.length) return ''
       return '╭─ *'+(titulos[cat]||cat.toUpperCase())+'*\n'+cmds.map(c=>'│ '+prefix+c.name+' — '+(c.description||'Comando')).join('\n')+'\n╰─────────────'
     }).filter(Boolean)
