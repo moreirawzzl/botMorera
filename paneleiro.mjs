@@ -1,3 +1,4 @@
+import {selfTarget} from './self-target.mjs'
 import {unknownReply} from './command-suggestions.mjs'
 import {ia} from './ia-chat.mjs'
 import {welcomeStore,welcomeMessage,deliverWelcome} from './welcome-service.mjs'
@@ -11,7 +12,7 @@ import { donosJid, donoJid } from './owner-config.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { downloadContentFromMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
+import { downloadContentFromMessage, jidNormalizedUser, normalizeMessageContent } from '@whiskeysockets/baileys'
 import Manager from './hiyuki/comandos.js'
 import MenuSystem from './hiyuki/arquivos/js/menuSystem.js'
 import { ffmpeg, gerarFigurinha } from './lib.mjs'
@@ -198,6 +199,9 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
   ctx.iaContinuation = iaContinuation;
   ctx.rawArgs = texto.slice(prefix.length).trim().replace(/^\S+\s*/, '');
+  const self=selfTarget(canonical,ctx,normalizeMessageContent);
+  if(self.error)return reply(self.error);
+  Object.assign(ctx,self.ctx);
   ctx.welcomeSettings=welcomeStore;
   ctx.welcomePreview=(member,template)=>welcomeMessage(sock,from,member,template);
   ctx.quotedAuthor = () => quotedAuthor(ctx)
