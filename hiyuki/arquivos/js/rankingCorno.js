@@ -1,5 +1,6 @@
 const shared=require('./shared-store')
 const fs = require('node:fs')
+const {randomInt}=require('node:crypto')
 const path = require('node:path')
 const file = path.resolve(__dirname, '../../database/ranking-corno.json')
 
@@ -48,4 +49,26 @@ function ranking(groupId, ids) {
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
 }
 
-module.exports = { add, ranking }
+const cooldown=5*60*1000
+function applyDuel(data,groupId,attacker,target,now,draw){
+  const valid=id=>typeof id==='string'&&/^\d+@(lid|s\.whatsapp\.net)$/.test(id)
+  if(!valid(attacker)||!valid(target)||attacker===target)return {error:'Marque outro participante do grupo.'}
+  const scores=data[groupId]||(data[groupId]={})
+  const times=scores.__cornoCooldowns||(scores.__cornoCooldowns={})
+  const previous=times[attacker]
+  if(Number.isFinite(previous)&&previous+cooldown>now)return {error:'cooldown',next:previous+cooldown}
+  const success=draw===0
+  const recipient=success?target:attacker
+  const count=id=>Number.isSafeInteger(scores[id])&&scores[id]>0?scores[id]:0
+  if(!Number.isSafeInteger(count(recipient)+1))return {error:'Limite de pontos atingido.'}
+  scores[recipient]=count(recipient)+1
+  for(const [id,t] of Object.entries(times))if(!Number.isFinite(t)||t+cooldown<=now)delete times[id]
+  times[attacker]=now
+  return {success,recipient,attacker:count(attacker),target:count(target),next:now+cooldown}
+}
+function duel(groupId,attacker,target,now=Date.now()){
+  const data=load(),result=applyDuel(data,groupId,attacker,target,now,randomInt(2))
+  if(!result.error)save(data)
+  return result
+}
+module.exports = { add, ranking, duel, applyDuel }

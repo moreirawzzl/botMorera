@@ -27,3 +27,5 @@ jobs:
       - run: node --check command-suggestions.mjs && node --check hiyuki/plugins/admin/statusgrupo.js && node --test test/command-suggestions.test.mjs test/statusgrupo.test.mjs
 
       - run: node --check hiyuki/arquivos/js/transporte.js && node --test test/transporte.test.mjs
+
+      - run: node --check hiyuki/plugins/cmds-aleatorios/corno.js && node --test test/corno-duel.test.mjs
