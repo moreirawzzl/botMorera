@@ -1,3 +1,4 @@
+import {memberCheck} from './member-access.mjs'
 import autoSticker from './hiyuki/arquivos/js/autosticker.js'
 import {media as convertMedia} from './paneleiro.mjs'
 import {cloudAuth,cloudAuthEnabled} from './cloud-auth.mjs'
@@ -363,6 +364,7 @@ async function iniciar() {
           autoPending++;
           fila=fila.catch(()=>{}).then(async()=>{
             if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donoPrincipal)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
+            const access=await memberCheck(sock,m,'autosticker');if(!access.allowed)return;
             await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:async()=>{}});
           }).catch(e=>console.error('Auto Sticker:',e.message)).finally(()=>{autoPending--});
         }
@@ -406,6 +408,7 @@ async function iniciar() {
       if(emGrupo&&!(await groupCommandAllowed(sock,m,'figaudio'))){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Comando desativado ou restrito neste grupo.',m).catch(()=>{});continue;}
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
+      if(emGrupo){const access=await memberCheck(sock,m,'figaudio');if(!access.allowed){if(aoVivo&&!access.duplicate)await responderTexto(sock,jid,access.reason,m).catch(()=>{});continue;}}
       if(aoVivo&&!historico)reactCommand(m)
       console.log('Comando '+prefix+'figaudio recebido.')
       if(emGrupo&&aoVivo)panelSend({type:'panel-command',jid,ms:0,heavy:true});
