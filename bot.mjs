@@ -5,7 +5,6 @@ import {media as convertMedia} from './paneleiro.mjs'
 import {cloudAuth,cloudAuthEnabled} from './cloud-auth.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import {startPlayerBridge,linkPlayer,isLinkCommand,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
-import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
 import rankinggrupo from './hiyuki/arquivos/js/rankinggrupo.js'
@@ -223,6 +222,7 @@ async function iniciar() {
   function enfileirar(chave) {
     fila = fila.then(async () => {
       const pedido = registro.pedidos[chave]
+      if(pedido&&!pedido.jid?.endsWith('@g.us'))return;
       if (!pedido || ativo !== sock || !responde(pedido.jid)) return
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
       if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donoPrincipal))){registro.pedidos[chave]=null;salvar();return}
@@ -302,6 +302,7 @@ async function iniciar() {
   })
 
   const recentes = new Set()
+  const privateNotices = new Map()
   // Confirm receipt once, only for live commands; reaction failure must not block execution.
   const reacted = new Set()
   function reactCommand(m) {
@@ -326,6 +327,20 @@ async function iniciar() {
       const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
+      // Commands are group-only. Ignore history, outgoing messages and non-chat events.
+      if(!jid?.endsWith('@g.us')){
+        const privateChat=jid?.endsWith('@s.whatsapp.net')||jid?.endsWith('@lid');
+        const incoming=conteudo&&(texto!==undefined||['imageMessage','videoMessage','audioMessage','stickerMessage','documentMessage','contactMessage','contactsArrayMessage','locationMessage','liveLocationMessage','pollCreationMessage'].some(k=>conteudo[k]));
+        if(privateChat&&incoming&&aoVivo&&!historico&&!m.key.fromMe&&ativo===sock){
+          const key=jid+'/'+m.key.id,now=Date.now();
+          if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
+            recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);
+            privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value);
+            try{await sock.sendMessage(jid,{text:"👋 Olá! Sou o BOT Paneleiro.\n\n⚠️ Meus comandos funcionam apenas em grupos. Entre no nosso grupo oficial para utilizar o bot:\n\nhttps://chat.whatsapp.com/KGvIx3xCT3WE3wfMuLIOLd\n\n💜 Esperamos você!"},{quoted:m});}catch(e){privateNotices.delete(jid);console.error('Aviso privado:',e.message);}
+          }
+        }
+        continue;
+      }
       const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donoPrincipal))
       const troca = /^\.(andrade|moreira|ambos)$/i.exec(comando)
       if(restricted&&troca)continue
@@ -380,13 +395,6 @@ async function iniciar() {
         recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);
         if(restricted){if(emGrupo)await sock.sendMessage(jid,{delete:m.key}).catch(()=>{});continue;}
         reactCommand(m);await linkPlayer(sock,m,comando,donoPrincipal);continue;
-      }
-      if(!emGrupo&&aoVivo&&!historico&&(!restricted||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4]|comprar arquivo|revender arquivo|por no meu grupo|colocar no meu grupo|por na minha comunidade|colocar na minha comunidade)$/i.test(comando))&&(!m.key.fromMe||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4])$/i.test(comando))){
-        if(recentes.has(chave))continue;
-        if(await commercial(sock,m,comando,{owner:donoPrincipal,authDir:pastaAuth})){
-          if(comando.startsWith(prefixo(jid)))reactCommand(m);
-          recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);continue;
-        }
       }
       if(restricted)continue
 
