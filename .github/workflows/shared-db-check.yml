@@ -31,3 +31,5 @@ jobs:
       - run: node --check hiyuki/plugins/cmds-aleatorios/corno.js && node --test test/corno-duel.test.mjs
 
       - run: node --check extras.mjs && node --check hiyuki/plugins/cmds-aleatorios/perfil.js && node --check hiyuki/plugins/resenha/roubaraura.js && node --test test/chamada.test.mjs
+
+      - run: node --check hiyuki/plugins/cmds-aleatorios/rastreio.js && node --test test/rastreio.test.mjs

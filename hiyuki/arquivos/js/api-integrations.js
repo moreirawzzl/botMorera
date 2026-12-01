@@ -10,8 +10,8 @@ const enc=encodeURIComponent
 function need(v,msg){if(!v)throw new ApiError(msg);return v}
 function input(q,max=100){q=String(q||'').trim();if(!q||q.length>max)throw new ApiError('Informe uma consulta de até '+max+' caracteres.');return q}
 const digits=q=>String(q||'').replace(/\D/g,'')
-const origins={brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br',ibge:'https://servicodados.ibge.gov.br'}
-const budget={football:9,github:25,sptrans:15,ibge:12,food:30,books:20,tv:18,brasil:30,games:12,wiki:20,npm:20,vercel:15}
+const origins={tracking:'https://api.pacotevicio.dev',brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br',ibge:'https://servicodados.ibge.gov.br'}
+const budget={tracking:5,football:9,github:25,sptrans:15,ibge:12,food:30,books:20,tv:18,brasil:30,games:12,wiki:20,npm:20,vercel:15}
 function metric(provider){if(!stats.has(provider))stats.set(provider,{calls:0,ok:0,errors:0,hits:0,last:null});return stats.get(provider)}
 async function bounded(res){
  const reader=res.body?.getReader();if(!reader)return ''
