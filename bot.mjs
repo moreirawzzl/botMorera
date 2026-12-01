@@ -88,6 +88,11 @@ process.on('message',async m=>{
  }
 });
 const responde = jid => Boolean(ativo)
+const debugMessages=process.env.BOT_DEBUG_MESSAGES==='1';
+const debugMessage=(stage,detail='')=>{if(debugMessages)console.log('[Recepção]',stage,detail);};
+// Keep database telemetry off the command path; bound pending work on small hosts.
+const rankingQueue=[];let rankingWorker=false;
+function queueRanking(m){if(rankingQueue.length>=500){console.warn('Ranking: fila cheia; contagem descartada.');return;}rankingQueue.push(m);if(rankingWorker)return;rankingWorker=true;void (async()=>{try{while(rankingQueue.length){const item=rankingQueue.shift();try{await rankinggrupo.count(item)}catch(e){console.error('Ranking compartilhado:',e.message)}}}finally{rankingWorker=false}})();}
 setInterval(() => agenda.entregar(ativo).catch(e => console.log("Agenda:",e.message)), 15000).unref()
 let fila = Promise.resolve()
 let autoPending=0
@@ -222,7 +227,7 @@ async function iniciar() {
     fila = fila.then(async () => {
       const pedido = registro.pedidos[chave]
       if(pedido&&!pedido.jid?.endsWith('@g.us'))return;
-      if (!pedido || ativo !== sock || !responde(pedido.jid)) return
+      if (!pedido || !pedido.jid?.endsWith('@g.us') || ativo !== sock || !responde(pedido.jid)) return
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
       if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donosJid))){registro.pedidos[chave]=null;salvar();return}
       const k=solicitacao?.key||{},senderIds=new Set((k.fromMe?[sock.user?.id,sock.user?.lid]:pedido.jid?.endsWith('@g.us')?[k.participant,k.participantAlt]:[k.remoteJid,k.remoteJidAlt]).filter(Boolean).map(Baileys.jidNormalizedUser))
@@ -285,7 +290,7 @@ async function iniciar() {
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
       }
-      console.log(nomeBot + ' conectado. Use ' + prefixo('') + 'menu ou '+prefixo('')+'figaudio. Atendimento comercial: .iniciar no privado.')
+      console.log(nomeBot + ' conectado. Use ' + prefixo('') + 'menu ou '+prefixo('')+'figaudio. Comandos disponíveis em grupos.')
     }
     if (connection === 'close') {
       if (ativo === sock){ativo=undefined;panelConnection='offline';panelStatus();}
@@ -321,7 +326,9 @@ async function iniciar() {
   }
   const inventoryTimer=setInterval(()=>{if(ativo===sock)void panelInventory(sock);else if(ativo&&ativo!==sock)clearInterval(inventoryTimer);},60000);inventoryTimer.unref();
   async function receber(messages, historico, aoVivo) {
+    debugMessage('lote recebido',`quantidade=${messages.length} aoVivo=${aoVivo} historico=${historico}`);
     for (const m of messages) {
+      try {
       if (!m.message || !m.key?.id) continue
       rememberName(m)
       const horario = Number(m.messageTimestamp)
@@ -333,6 +340,13 @@ async function iniciar() {
       const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
+      if(ativo!==sock){debugMessage('ignorado: socket não ativo');continue;}
+      if(!jid?.endsWith('@g.us')){
+        const direct=jid?.endsWith('@s.whatsapp.net')||jid?.endsWith('@lid');
+        const incoming=conteudo&&(typeof texto==='string'||['imageMessage','videoMessage','audioMessage','stickerMessage','documentMessage','contactMessage','locationMessage'].some(k=>conteudo[k]));
+        if(direct&&incoming&&aoVivo&&!historico&&!m.key.fromMe){const now=Date.now(),key=jid+'/'+m.key.id;if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value);try{await sock.sendMessage(jid,{text:'👋 Olá! Sou o BOT Paneleiro.\n\nMeus comandos funcionam apenas em grupos. Entre no grupo oficial:\nhttps://chat.whatsapp.com/KGvIx3xCT3WE3wfMuLIOLd'},{quoted:m});}catch(e){privateNotices.delete(jid);console.error('Aviso privado:',e.message);}}}
+        continue;
+      }
       const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
       if(/^\.(andrade|moreira|ambos)$/i.test(comando)){
         if(!restricted&&aoVivo&&!historico)await sock.sendMessage(jid,{text:'O Bot Paneleiro agora usa uma única conta; a troca de sessão por grupo foi desativada.'},{quoted:m})
@@ -342,7 +356,7 @@ async function iniciar() {
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
         const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid)).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
-        await Promise.resolve(rankinggrupo.count(m)).catch(e=>console.error('Ranking compartilhado:',e.message))
+        queueRanking(m)
       }
       // Auto Sticker: only new ordinary group media, bounded queue and no bot loops.
       if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&autoSticker.enabled(jid)){
@@ -379,10 +393,11 @@ async function iniciar() {
         if(restricted){if(emGrupo)await sock.sendMessage(jid,{delete:m.key}).catch(()=>{});continue;}
         reactCommand(m);await linkPlayer(sock,m,comando,donoPrincipal);continue;
       }
-      if(restricted)continue
+      if(restricted){debugMessage('ignorado: usuário restrito');continue;}
 
       const prefix = prefixo(jid)
       const isCommand=comando.startsWith(prefix);
+      if(aoVivo)debugMessage(isCommand?'comando identificado':'mensagem sem comando',`prefixo=${JSON.stringify(prefix)}`);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
       const commandName=isCommand?comando.slice(prefix.length).trim().split(/\s+/)[0].toLowerCase():'';
       if(emGrupo&&isCommand){const disabled=panelPolicies.get(jid)?.disabledCommands;const canonical=({jogodavelha:'velha',sticker:'fig',s:'fig'})[commandName]||commandName;if(Array.isArray(disabled)&&disabled.includes(canonical)){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Este comando está desativado pelo responsável do grupo.',m).catch(()=>{});continue;}}
@@ -393,7 +408,7 @@ async function iniciar() {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
           if(!historico&&commandName)reactCommand(m)
-          const started=Date.now();let failed=false;try{await comandoBase(sock,m,comando,limparPedidos);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.log('Falha no comando:',e.message)}finally{recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
+          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos);debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }
@@ -427,6 +442,7 @@ async function iniciar() {
       }
       salvar()
       if (ativo === sock) enfileirar(chave)
+      }catch(e){console.error('Falha ao processar mensagem:',e.message);}
     }
   }
   sock.ev.on('messages.upsert', ({ messages, type }) => receber(messages, false, type === 'notify').catch(e => console.log(e.message)))

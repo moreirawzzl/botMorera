@@ -43,7 +43,7 @@ const extra=jid=>groupBrand(jid)?.customization||{};
 export async function groupCommandAllowed(sock,info,name){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins')return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donosJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
 export function prefixo(jid) {
   const custom=groupBrand(jid)?.prefix;if(custom)return custom;
-  return manager.ObterPrefixoGrupo(jid) || config().prefix
+  return manager.ObterPrefixoGrupo(jid) || config().prefix || '.'
 }
 async function remetente(sock, key) {
   const grupo = key.remoteJid.endsWith('@g.us')
@@ -52,7 +52,7 @@ async function remetente(sock, key) {
   const jids = ids.filter(Boolean).map(jidNormalizedUser)
   const phone = jids.find(id => id.endsWith('@s.whatsapp.net'))
   if (phone) return phone
-  if (jids[0]?.endsWith('@lid')) return await sock.signalRepository?.lidMapping?.getPNForLID(jids[0]) || jids[0]
+  if (jids[0]?.endsWith('@lid')) return await sock.signalRepository?.lidMapping?.getPNForLID?.(jids[0]) || jids[0]
   return jids[0] || ''
 }
 export async function podeUsar(sock, key) {
@@ -145,7 +145,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const sender = await remetente(sock, info.key)
   const isFullOwner = (await Promise.all(donosJid.map(id=>temPermissaoIntegral(sender,id,sock,info.key)))).some(Boolean);
   const isDono = isFullOwner || await temPermissaoDono(sender, donosJid, sock, info.key)
-  if (!isDono && !(await podeUsar(sock,info.key))) return
+  if (!isDono && !(await podeUsar(sock,info.key))) {if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[Recepção] acesso negado: bot desligado ou usuário bloqueado');return;}
   if (plugin.category === 'dono' && !isDono) return reply('Comando exclusivo do dono do bot paneleiro.')
   if (plugin.category === 'premium' && !isDono && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
   const brand=groupBrand(from);
