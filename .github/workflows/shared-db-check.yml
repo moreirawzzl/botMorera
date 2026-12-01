@@ -23,3 +23,5 @@ jobs:
       - run: node --test test/shared-db.test.mjs test/cloud-auth.test.mjs test/welcome.test.mjs
 
       - run: node --check hiyuki/arquivos/js/api-integrations.js && node --test test/api-integrations.test.mjs
+
+      - run: node --check command-suggestions.mjs && node --check hiyuki/plugins/admin/statusgrupo.js && node --test test/command-suggestions.test.mjs test/statusgrupo.test.mjs

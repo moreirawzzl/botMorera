@@ -1,0 +1,4 @@
+# Status de grupo e sugestões
+- Sugestões usam distância de edição e semelhança de caracteres; não executam comandos automaticamente. Respeitam permissões, comandos desativados, prefixo, marca e resposta personalizada de erro. Áudio especial existente continua opcional.
+- `.statusgrupo texto`, ou responda a foto/vídeo/áudio com `.statusgrupo legenda`. Admin/dono, grupo atual, máximo 16 MB e 60 s de vídeo/áudio, intervalo de 1 minuto por instância. Não aceita visualização única. Sem fallback para status pessoal.
+- Implementação experimental baseada em groupStatusMessageV2 via Baileys já instalado (ver discussão https://github.com/WhiskeySockets/Baileys/discussions/2318). Teste protobuf não comprova exibição pelo WhatsApp. Validar com grupo de teste; não há confirmação de visualização pela API.

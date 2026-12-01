@@ -1,3 +1,4 @@
+import {unknownReply} from './command-suggestions.mjs'
 import {ia} from './ia-chat.mjs'
 import {welcomeStore,welcomeMessage,deliverWelcome} from './welcome-service.mjs'
 import {permanentOwners} from './owner-policy.mjs'
@@ -139,7 +140,21 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const alias=!existing&&custom.aliases?.find(x=>x.name===original);
   const resolved=alias?.target||original;
   const plugin=manager.ObterComando(resolved);
-  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key)){const access=await memberCheck(sock,info,original);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);return reply(own.reply);}if(unknownCommandAudioGroup&&from===unknownCommandAudioGroup&&fs.existsSync(unknownCommandAudioPath)){try{return await sock.sendMessage(from,{audio:fs.readFileSync(unknownCommandAudioPath),mimetype:'audio/mp4',ptt:false},{quoted:info})}catch(e){console.error('Áudio de comando inexistente:',e.message)}}return reply(custom.unknownReply||'Comando não encontrado. Consulte '+prefix+'menu.');}
+  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key)){const access=await memberCheck(sock,info,original);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);return reply(own.reply);}if(!(await podeUsar(sock,info.key)))return;
+    if(custom.unknownReply)return reply(custom.unknownReply);
+    const sender=await remetente(sock,info.key),owner=await temPermissaoDono(sender,donosJid,sock,info.key),isGroup=from.endsWith('@g.us');
+    const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);
+    let admin=owner;if(isGroup&&!admin){try{admin=(await sock.groupMetadata(from)).participants.some(m=>m.admin&&[m.id,m.lid,m.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)))}catch{}}
+    const disabled=groupPolicies.get(from)?.disabledCommands||[],brand=groupBrand(from);
+    const candidates=manager.ObterTodosComandos().filter(c=>{
+      const canonical=canonicalName(c.name),target=manager.ObterComando(canonical)||c;
+      if(commandDisabled(disabled,canonical)||target.category==='dono'&&!owner||target.category==='admin'&&(!isGroup||!admin)||target.category==='premium'&&!owner&&!manager.isPremium(sender,donoJid)||target.category==='resenha'&&(!isGroup||!(brand?.resenha??manager.isResenhaAtiva(from))))return false;
+      return !Object.entries(custom.permissions||{}).some(([k,v])=>canonicalName(k)===canonical&&v==='admins'&&!admin);
+    });
+    for(const item of custom.custom||[])if(isGroup&&/^[a-z0-9_-]{2,40}$/i.test(item.name)&&!commandDisabled(disabled,item.name)&&!(custom.permissions?.[item.name]==='admins'&&!admin))candidates.push({name:item.name});
+    const result=await reply(unknownReply({token:original,prefix,brand:brand?.name,commands:candidates}));
+    if(unknownCommandAudioGroup&&from===unknownCommandAudioGroup&&fs.existsSync(unknownCommandAudioPath)){try{await sock.sendMessage(from,{audio:fs.readFileSync(unknownCommandAudioPath),mimetype:'audio/mp4',ptt:false},{quoted:info})}catch(e){console.error('Áudio de comando inexistente:',e.message)}}
+    return result;}
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
