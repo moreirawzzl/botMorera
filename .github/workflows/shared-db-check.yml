@@ -16,6 +16,8 @@ jobs:
           node --check bot.mjs
           node --check cloud-auth.mjs
           node --check paneleiro.mjs
+          node --check welcome-service.mjs
+          node --check hiyuki/plugins/admin/bemvindo.js
           for f in shared-store auraJogo velha rankingCorno rankinggrupo blackjack auraDesafios entretenimento; do node --check "hiyuki/arquivos/js/$f.js"; done
       - run: npm ci --ignore-scripts --no-audit
-      - run: node --test test/shared-db.test.mjs test/cloud-auth.test.mjs
+      - run: node --test test/shared-db.test.mjs test/cloud-auth.test.mjs test/welcome.test.mjs

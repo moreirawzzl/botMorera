@@ -49,7 +49,7 @@ const registro = fs.existsSync(arquivo)
   ? JSON.parse(fs.readFileSync(arquivo, 'utf8'))
   : { desde: Math.floor(Date.now() / 1000), pedidos: {} }
 const donoPrincipal=donoJid
-let ativo
+let ativo,papel
 const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
 let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
 try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved)){panelPolicies=new Map(saved.map(g=>[g.jid,g]));applyGroupPolicies(saved);}}catch{}
@@ -275,10 +275,11 @@ async function iniciar() {
       reconnect405=0
       conectadoEm = Math.floor(Date.now() / 1000)
       ativo = sock
-      panelConnection='online';panelStatus();void panelInventory(sock);
       const id = Baileys.jidNormalizedUser(sock.user.id)
       const cloudRole=id===donoPrincipal?'moreira':'andrade'
+      papel=cloudRole;
       if(cloudAuthEnabled&&cloudRole!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
+      panelConnection='online';panelStatus();void panelInventory(sock);
       console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
@@ -418,7 +419,7 @@ async function iniciar() {
   }
   sock.ev.on('messages.upsert', ({ messages, type }) => receber(messages, false, type === 'notify').catch(e => console.log(e.message)))
   sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, false).catch(e => console.log(e.message)) })
-  sock.ev.on('group-participants.update', evento => responde(evento.id) && !panelDenied(evento.id) && boasVindas(sock, evento).catch(e => console.log(e.message)))
+  sock.ev.on('group-participants.update', evento => {if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
 }
 
 if (!ffmpegDisponivel) {

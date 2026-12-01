@@ -1,3 +1,4 @@
+import {welcomeStore,welcomeMessage,deliverWelcome} from './welcome-service.mjs'
 import {permanentOwners} from './owner-policy.mjs'
 import {memberCheck,manageMember} from './member-access.mjs'
 import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
@@ -28,6 +29,8 @@ manager.carregarPlugins()
 registerExtras(manager)
 manager.commands.set('limites',{name:'limites',category:'admin',description:'Administra limites diários e comandos por membro.',execute:manageMember})
 manager.commands.set('figaudio', { name: 'figaudio', description: 'Cria figurinha com som', category: 'cmds-aleatorios' })
+const canonicalName=name=>manager.ObterComando(name)?.originalName||manager.ObterComando(name)?.name||name;
+const commandDisabled=(disabled,name)=>disabled.some(k=>canonicalName(k)===canonicalName(name));
 
 let groupPolicies=new Map();
 export function applyGroupPolicies(policies){groupPolicies=new Map((Array.isArray(policies)?policies:[]).map(g=>[g.jid,g]));}
@@ -138,7 +141,8 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
-  const isDono = await temPermissaoDono(sender, donosJid, sock, info.key)
+  const isFullOwner = (await Promise.all(donosJid.map(id=>temPermissaoIntegral(sender,id,sock,info.key)))).some(Boolean);
+  const isDono = isFullOwner || await temPermissaoDono(sender, donosJid, sock, info.key)
   if (!isDono && !(await podeUsar(sock,info.key))) return
   if (plugin.category === 'dono' && !isDono) return reply('Comando exclusivo do dono do bot paneleiro.')
   if (plugin.category === 'premium' && !isDono && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
@@ -148,7 +152,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(!await groupCommandAllowed(sock,info,resolved))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
   if(canonical!=='limites'&&!isFullOwner){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
-  if (plugin.category === 'resenha' && !(brand?brand.resenha:manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
+  if (plugin.category === 'resenha' && !(brand?.resenha??manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
   const groupMembers = isGroup && (['admin','dono','menu'].includes(plugin.category) || ['menu','quote','frase','figfrase','device','regras'].includes(plugin.name)) ? (await sock.groupMetadata(from)).participants : []
   const admins = groupMembers.filter(m => m.admin).flatMap(m => [m.id,m.phoneNumber,m.lid]).filter(Boolean).map(jidNormalizedUser)
@@ -175,6 +179,9 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, donosJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
+  ctx.rawArgs = texto.slice(prefix.length).trim().replace(/^\S+\s*/, '');
+  ctx.welcomeSettings=welcomeStore;
+  ctx.welcomePreview=(member,template)=>welcomeMessage(sock,from,member,template);
   ctx.quotedAuthor = () => quotedAuthor(ctx)
   ctx.resolveName = id => resolveName(ctx,id)
   ctx.limparPedidos = limparPedidos
@@ -183,23 +190,4 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   else await sharedDB.command(ctx,canonical,plugin)
 }
 
-export async function boasVindas(sock, { id, action, participants }) {
-  const read = (name, fallback) => {
-    const file = new URL(name,jsonDir)
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : fallback
-  }
-  const brand=groupBrand(id)
-  if (!['add','remove'].includes(action) || (brand ? !(action==='add'?brand.welcome:brand.goodbye) : !read('welkon.json',[]).includes(id))) return
-  const template = action === 'add' ? (brand ? brand.welcomeText : read('legendas.json',{})[id]) || 'Bem-vindo(a) ao grupo!' : brand?.goodbyeText || 'Saiu do grupo.'
-  let groupName = ''
-  if (/\{grupo\}/i.test(template)) {
-    try { groupName = (await sock.groupMetadata(id)).subject || 'este grupo' } catch { groupName = 'este grupo' }
-  }
-  for (const p of participants) {
-    const jid = typeof p === 'string' ? p : p.id
-    const mention = '@' + jid.split('@')[0]
-    let text = template.replace(/\{nome\}/gi, mention).replace(/\{grupo\}/gi, groupName.slice(0,100))
-    if (!/\{nome\}/i.test(template)) text = mention + ' ' + text
-    await sock.sendMessage(id,{ text, mentions:[jid] })
-  }
-}
+export async function boasVindas(sock,event){return deliverWelcome(sock,event);}

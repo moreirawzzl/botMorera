@@ -1,130 +1,34 @@
-const fs = require('fs')
-const path = require('path')
-
-module.exports = {
-name: 'bemvindo',
-description: 'Ativa/desativa ou personaliza a mensagem de boas-vindas do grupo',
-category: 'admin',
-aliases: ['welcome', 'boasvindas', 'w'],
-
-async execute({ columbina, from, info, args, q, reply, reagir, isGroup, isAdm, isDono, prefix }) {
-
-if (!isGroup) return reply('❌ Este comando so pode ser usado em grupos!')
-if (!isAdm && !isDono) return reply('❌ Apenas administradores podem usar este comando!')
-
-const welkonPath = path.join(__dirname,'../../arquivos/json/welkon.json')
-const legendasPath = path.join(__dirname,'../../arquivos/json/legendas.json')
-
-if (!fs.existsSync(welkonPath)) fs.writeFileSync(welkonPath, JSON.stringify([]))
-if (!fs.existsSync(legendasPath)) fs.writeFileSync(legendasPath, JSON.stringify({}))
-
-let welcomeGroups = JSON.parse(fs.readFileSync(welkonPath))
-let legendas = JSON.parse(fs.readFileSync(legendasPath))
-
-const subCommand = (args[0] || '').toLowerCase()
-
-if (subCommand === 'on' || subCommand === '1' || subCommand === 'ativar') {
-if (welcomeGroups.includes(from)) {
-return reply('🌕 Sistema de boas-vindas ja esta ATIVO neste grupo!')
-}
-
-welcomeGroups.push(from)
-fs.writeFileSync(welkonPath, JSON.stringify(welcomeGroups, null, 2))
-
-await reagir('✅')
-await reply(`🌕 SISTEMA DE BOAS-VINDAS ATIVADO!
-
-🎐 Uma mensagem de boas-vindas sera enviada quando novos membros entrarem.
-🎐 Uma mensagem de despedida sera enviada quando membros sairem.
-
-Para personalizar, use: ${prefix}bemvindo legenda Olá {nome}, seja bem-vindo ao {grupo}!`)
-
-} else if (subCommand === 'off' || subCommand === '0' || subCommand === 'desativar') {
-if (!welcomeGroups.includes(from)) {
-return reply('❄️ Sistema de boas-vindas ja esta DESATIVADO neste grupo!')
-}
-
-welcomeGroups = welcomeGroups.filter(grupo => grupo !== from)
-fs.writeFileSync(welkonPath, JSON.stringify(welcomeGroups, null, 2))
-
-await reagir('✅')
-await reply('❄️ SISTEMA DE BOAS-VINDAS DESATIVADO!\n\nNao enviarei mais mensagens de entrada/saida.')
-
-} else if (subCommand === 'legenda' || subCommand === 'set' || subCommand === 'definir') {
-const novaMsg = args.slice(1).join(' ')
-
-if (!novaMsg || novaMsg.trim() === '') {
-if (legendas[from]) {
-delete legendas[from]
-fs.writeFileSync(legendasPath, JSON.stringify(legendas, null, 2))
-await reagir('✅')
-await reply(`📝 LEGENDA PERSONALIZADA REMOVIDA!\n\nAgora sera usada a mensagem padrao: "Bem-vindo(a) ao grupo!"`)
-} else {
-await reply(`📝 Nenhuma legenda personalizada esta ativa no momento!\n\nUse: ${prefix}bemvindo legenda Olá {nome}, seja bem-vindo ao {grupo}!`)
-}
-return
-}
-
-if (novaMsg.length > 300) {
-return reply('❌ A mensagem deve ter no maximo 300 caracteres!')
-}
-
-legendas[from] = novaMsg
-fs.writeFileSync(legendasPath, JSON.stringify(legendas, null, 2))
-
-await reagir('✅')
-await reply(`📝 MENSAGEM PERSONALIZADA DEFINIDA!\n\nNova mensagem:\n"${novaMsg}"\n\nVocê pode usar {nome} para marcar a pessoa e {grupo} para inserir o nome do grupo.`)
-
-} else if (subCommand === 'test' || subCommand === 'testar') {
-const legendaAtual = legendas[from] || 'Bem-vindo(a) ao grupo!'
-const testJid = info.key.participant || info.key.remoteJid
-const tag = '@' + testJid.split('@')[0]
-let preview = legendaAtual.replace(/\{nome\}/gi, tag)
-if (/\{grupo\}/i.test(preview)) {
-try { preview = preview.replace(/\{grupo\}/gi, (await columbina.groupMetadata(from)).subject || 'este grupo') }
-catch { preview = preview.replace(/\{grupo\}/gi, 'este grupo') }
-}
-if (!/\{nome\}/i.test(legendaAtual)) preview = tag + ' ' + preview
-await columbina.sendMessage(from, { text: '👋 *Prévia da mensagem de boas-vindas*\n\n' + preview, mentions: [testJid] })
-
-await reagir('✅')
-
-} else if (subCommand === 'status') {
-const ativo = welcomeGroups.includes(from) ? '✅ ATIVADO' : '❌ DESATIVADO'
-const legendaAtual = legendas[from] || 'Bem-vindo(a) ao grupo! (padrao)'
-
-await reply(`📊 STATUS DO SISTEMA DE BOAS-VINDAS
-
-🔘 Estado: ${ativo}
-📝 Legenda: "${legendaAtual}"
-
-COMANDOS DISPONIVEIS:
-▸ ${prefix}bemvindo on - Ativar
-▸ ${prefix}bemvindo off - Desativar
-▸ ${prefix}bemvindo legenda <msg> - Definir legenda
-  Use {nome} para marcar a pessoa e {grupo} para inserir o nome do grupo.
-▸ ${prefix}bemvindo legenda - Remover legenda personalizada
-▸ ${prefix}bemvindo test - Testar mensagem
-▸ ${prefix}bemvindo status - Ver status atual`)
-
-} else {
-const ativo = welcomeGroups.includes(from) ? 'ATIVADO' : 'DESATIVADO'
-const legendaAtual = legendas[from] || 'Bem-vindo(a) ao grupo! (padrao)'
-
-await reply(`🌕 SISTEMA DE BOAS-VINDAS
-
-Status atual: ${ativo}
-Legenda atual: "${legendaAtual}"
-
-📌 COMANDOS:
-▸ ${prefix}bemvindo on - Ativar
-▸ ${prefix}bemvindo off - Desativar
-▸ ${prefix}bemvindo legenda <msg> - Mudar legenda
-▸ ${prefix}bemvindo legenda - Remover legenda
-▸ ${prefix}bemvindo test - Testar legenda
-▸ ${prefix}bemvindo status - Status completo
-
-Exemplo: ${prefix}bemvindo legenda Olá {nome}, seja bem-vindo ao {grupo}! 🌸`)
-}
-}
-}
+module.exports={
+ name:'bemvindo',description:'Edita, ativa e testa as mensagens de entrada e saída.',category:'admin',aliases:['welcome','boasvindas','w'],
+ async execute(c){
+ if(!c.isGroup)return c.reply('Este comando só pode ser usado em grupos.');
+ if(!c.isAdm&&!c.isDono)return c.reply('Somente administradores podem editar as boas-vindas.');
+ if(!c.welcomeSettings)return c.reply('Configuração de boas-vindas indisponível. Atualize o bot.');
+ const cmd=c.prefix+'bemvindo',args=[...c.args],first=(args.shift()||'').toLowerCase();
+ let part=first==='saida'||first==='saída'?'goodbye':first==='entrada'?'welcome':null;
+ const op=part?(args.shift()||'status').toLowerCase():first;
+ const field=part==='goodbye'?'goodbyeText':'welcomeText';
+ try{
+ let settings;
+ if(['on','1','ativar','off','0','desativar'].includes(op)){
+ const enable=['on','1','ativar'].includes(op);
+ settings=await c.welcomeSettings.patch(c.from,part?{[part]:enable}:{welcome:enable,goodbye:enable});
+ return c.reply('✅ '+(part==='goodbye'?'Saídas':part==='welcome'?'Entradas':'Entradas e saídas')+' '+(enable?'ativadas':'desativadas')+'.');
+ }
+ if(['legenda','set','definir'].includes(op)){
+ const raw=typeof c.rawArgs==='string'?c.rawArgs.replace(/^\S+\s*/,''):'';
+ const text=(part?raw.replace(/^\S+\s*/,''):raw)||args.join(' ');
+ if(text.length>400)return c.reply('Máximo de 400 caracteres.');
+ await c.welcomeSettings.patch(c.from,{[field]:text.trim()});
+ return c.reply('✅ '+(text.trim()?'Mensagem salva: '+text.trim():'Mensagem padrão restaurada.')+'\nUse '+cmd+' '+(part==='goodbye'?'saida ':'')+'test para conferir.');
+ }
+ settings=await c.welcomeSettings.get(c.from);
+ if(['test','testar'].includes(op)){
+ const template=settings[field]||(part==='goodbye'?'Saiu do grupo.':'Bem-vindo(a) ao grupo!');
+ const preview=await c.welcomePreview(c.sender,template);
+ return c.columbina.sendMessage(c.from,{...preview,text:'👋 *Prévia — '+(part==='goodbye'?'saída':'entrada')+'*\n\n'+preview.text});
+ }
+ return c.reply('👋 *BOAS-VINDAS E SAÍDAS*\nEntrada: '+(settings.welcome?'ATIVA':'DESATIVADA')+'\n'+(settings.welcomeText||'Mensagem padrão')+'\nSaída: '+(settings.goodbye?'ATIVA':'DESATIVADA')+'\n'+(settings.goodbyeText||'Mensagem padrão')+'\n\n'+cmd+' on/off — ambos\n'+cmd+' entrada on/off — somente entradas\n'+cmd+' legenda Olá {nome}, bem-vindo ao {grupo}!\n'+cmd+' test — prévia de entrada\n'+cmd+' saida on/off — somente saídas\n'+cmd+' saida legenda Até logo, {nome}!\n'+cmd+' saida test — prévia de saída\n'+cmd+' status — configurações');
+ }catch(e){console.error('Boas-vindas:',e.message);return c.reply('Não foi possível consultar ou salvar as boas-vindas: '+e.message);}
+ }
+};
