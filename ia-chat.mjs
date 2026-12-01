@@ -20,6 +20,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const prune=()=>{const t=now();for(const [id,r] of replies)if(r.expires<=t)replies.delete(id);while(replies.size>MAX_REPLIES)replies.delete(replies.keys().next().value);for(const [id,at] of cooldown)if(t-at>TTL)cooldown.delete(id);while(cooldown.size>1024)cooldown.delete(cooldown.keys().next().value);};
  const lookup=(g,id)=>{prune();return id?replies.get(g+'/'+id):undefined;};
  const matches=(g,id)=>groupOk(g)&&enabled(g)&&Boolean(lookup(g,id));
+ const canContinue=(g,id,quoted)=>!matches(g,id)&&matches(g,quoted);
  function clear(g){generations.set(g,generation(g)+1);for(const [k,r] of replies)if(r.group===g)replies.delete(k);}
  function configure(g,on){if(!groupOk(g))throw Error('Use em grupo.');const next={...settings,groups:on?[...new Set([...settings.groups,g])]:settings.groups.filter(x=>x!==g)};saveSettings(file,next);Object.assign(settings,next);if(!on)clear(g);}
  function remember(g,sent,history){const id=sent?.key?.id;if(!id)return;replies.set(g+'/'+id,{group:g,history:history.slice(-MAX_HISTORY),expires:now()+TTL});prune();}
@@ -40,13 +41,15 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  cooldown.set(person,now());pending++;
  try{
  const history=[...(previous?.history||[]),{role:'user',content:user}].slice(-MAX_HISTORY);
+ const started=Date.now();if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[IA] Gerando resposta local');
  const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system},...history],stream:false,keep_alive:'1m',options:{num_ctx:2048,num_predict:160,num_thread:2,temperature:0.65}})});
- if(!response.ok){const status=response.status;console.error('IA: Ollama HTTP '+status);if(!enabled(c.from)||generation(c.from)!==epoch)return;return c.reply(status===404?'Modelo local não encontrado. O responsável deve baixar '+model()+' no Ollama.':'A IA local está temporariamente indisponível. Tente novamente.');}
+ if(!response.ok){const status=response.status;console.error('IA: Ollama HTTP '+status);if(!enabled(c.from)||generation(c.from)!==epoch)return;return c.reply(c.isDono&&status===404?'Modelo local não encontrado. Execute ollama pull '+model():'Estou indisponível no momento. Tente novamente mais tarde.');}
  const data=await response.json();
  const answer=String(data.message?.content||'').trim().slice(0,3500);
  if(!answer){if(enabled(c.from)&&generation(c.from)===epoch)return c.reply('Não consegui formular uma resposta. Tente perguntar de outro jeito.');return;}
+ if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[IA] Resposta gerada em '+Math.round((Date.now()-started)/1000)+'s');
  await send(c,answer,[...history,{role:'assistant',content:answer}],epoch);
- }catch(e){console.error('IA: falha de comunicação',e.name);if(enabled(c.from)&&generation(c.from)===epoch)return c.reply('Não consegui conectar ao Ollama local. Confira se está aberto no computador do bot.');}
+ }catch(e){console.error('IA: falha de comunicação',e.name);if(enabled(c.from)&&generation(c.from)===epoch)return c.reply(c.isDono?'Não consegui gerar a resposta. Confira o Ollama e o console.':'Estou indisponível no momento. Tente novamente mais tarde.');}
  finally{pending--;}
  }
  async function execute(c){
@@ -59,16 +62,16 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  if(!admin)return c.reply('Somente administradores podem alterar a IA do grupo.');
  if(op==='limpar'){clear(c.from);return c.reply('Memória das conversas da IA apagada neste grupo.');}
  const on=op==='on'||op==='ligar';
- if(on){try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP');const j=await r.json();if(!j.models?.some(m=>m.name===model()||m.model===model()))return c.reply('Baixe o modelo com: ollama pull '+model());}catch{return c.reply('Abra o Ollama no mesmo computador do bot antes de ativar a IA.');}}
+ if(on){try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP');const j=await r.json();if(!j.models?.some(m=>m.name===model()||m.model===model()))return c.reply(c.isDono?'Baixe o modelo com: ollama pull '+model():'IA indisponível. Avise o responsável pelo bot.');}catch{return c.reply(c.isDono?'Abra o Ollama no mesmo computador do bot antes de ativar a IA.':'IA indisponível. Avise o responsável pelo bot.');}}
  try{configure(c.from,on);}catch(e){return c.reply('Não consegui salvar a configuração da IA.');}
  if(!on)return c.reply('🔴 IA desativada neste grupo.');
- return send(c,'🟢 IA do Paneleiro ativada! Responda a esta mensagem para conversar comigo ou envie '+c.prefix+'ia sua pergunta. Só leio mensagens direcionadas a mim. As respostas são geradas localmente pelo Ollama, sem API paga.',[],generation(c.from));
+ return send(c,'🟢 IA ativada! Responda a esta mensagem para conversar comigo.',[],generation(c.from));
  }
- if(op==='status'){let status='indisponível';try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(r.ok){const j=await r.json();status=j.models?.some(m=>m.name===model()||m.model===model())?'conectado; modelo disponível':'conectado; modelo ausente';}}catch{}return c.reply('IA '+(enabled(c.from)?'ativada':'desativada')+' neste grupo. Ollama: '+status+'. Modelo: '+model()+'. Limite diário geral: '+maxDaily()+' solicitações.');}
+ if(op==='status'){if(!c.isDono)return c.reply(enabled(c.from)?'🟢 IA ativada.':'🔴 IA desativada.');let status='indisponível';try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(r.ok){const j=await r.json();status=j.models?.some(m=>m.name===model()||m.model===model())?'conectado; modelo disponível':'conectado; modelo ausente';}}catch{}return c.reply('IA '+(enabled(c.from)?'ativada':'desativada')+' neste grupo. Ollama: '+status+'. Modelo: '+model()+'. Limite diário geral: '+maxDaily()+' solicitações.');}
  if(!enabled(c.from))return c.reply('IA desligada. Peça a um administrador para enviar '+c.prefix+'ia on.');
  if(!q)return send(c,'E aí! 😄 Sobre o que vamos conversar? Responda a esta mensagem.',[],generation(c.from));
  return ask(c,q,quoteId(c.info));
  }
- return {enabled,matches,execute,clear};
+ return {enabled,matches,canContinue,execute,clear};
 }
 export const ia=createAI();
