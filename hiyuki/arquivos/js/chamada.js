@@ -59,4 +59,28 @@ async function execute(c,op){
  records[row.id]={category:k,alias};save(d)
  return c.columbina.sendMessage(c.from,{text:heading(c,k)+'\n\n✅ '+(old.length?'Cadastro atualizado':'Cadastro realizado')+'\n▸ Integrante: '+tag(row.id)+'\n▸ Apelido: *'+alias+'*',mentions:[row.id]},{quoted:c.info})
 }
-module.exports={execute,aliasFrom,category}
+const normalizeId=id=>typeof id==='string'?id.replace(/:\d+@/,'@'):''
+const normalizeAlias=s=>clean(s).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ')
+function nicknameFor(records,ids){
+ const keys=[...new Set(ids.map(normalizeId).filter(Boolean))]
+ const values=keys.map(id=>records?.[id]?.alias).filter(x=>typeof x==='string'&&clean(x))
+ return values.length&&new Set(values.map(normalizeAlias)).size===1?clean(values[0]).slice(0,60):''
+}
+function recordsFor(c){
+ if(!c.isGroup||!c.from?.endsWith('@g.us')||(shared.enabled&&!shared.inScope()))return {}
+ return read()[c.from]?.chamada||{}
+}
+function nickname(c,ids){return nicknameFor(recordsFor(c),ids)}
+function findNickname(records,rows,text){
+ const q=normalizeAlias(text);if(!q)return {row:null}
+ const matches=rows.filter(row=>[row.id,...row.aliases].some(id=>{const alias=records?.[normalizeId(id)]?.alias;return typeof alias==='string'&&normalizeAlias(alias)===q}))
+ const unique=[...new Map(matches.map(row=>[row.id,row])).values()]
+ return unique.length>1?{row:null,ambiguous:true}:{row:unique[0]||null}
+}
+async function resolveTarget(c,rows,marked,text){
+ if(marked.length>1)return {row:null,error:'Marque apenas uma pessoa.'}
+ if(marked.length===1)return {row:await match(c,rows,marked[0])}
+ const found=findNickname(recordsFor(c),rows,text)
+ return {...found,error:found.ambiguous?'Há mais de um membro com esse apelido. Use a menção @pessoa.':undefined}
+}
+module.exports={execute,aliasFrom,category,nickname,nicknameFor,findNickname,resolveTarget}

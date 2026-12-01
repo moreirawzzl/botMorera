@@ -1,3 +1,4 @@
+const chamada=require('../../arquivos/js/chamada'),shared=require('../../arquivos/js/shared-store')
 const {wrap}=require('../../arquivos/js/moedaGrupo')
 const fs=require('node:fs')
 const path=require('node:path')
@@ -5,8 +6,8 @@ const {members,match}=require('../../arquivos/js/resenhaMembros')
 const database=path.join(__dirname,'../../database')
 const normalize=id=>typeof id==='string'?id.replace(/:\d+@/,'@'):''
 function read(name,fallback={}){
- try{return JSON.parse(fs.readFileSync(path.join(database,name),'utf8').replace(/^\uFEFF/,''))}
- catch{return fallback}
+ const local=()=>{try{return JSON.parse(fs.readFileSync(path.join(database,name),'utf8').replace(/^\uFEFF/,''))}catch{return fallback}};
+ return shared.enabled&&shared.inScope()&&['jogo-da-velha.json','aura-jogo.json','ranking-corno.json'].includes(name)?shared.read(path.join(database,name),fallback,local):local()
 }
 function aliasesFor(obj,aliases){
  return [...new Set(aliases.map(normalize).filter(Boolean))].filter(id=>Object.hasOwn(obj||{},id))
@@ -20,12 +21,12 @@ module.exports={name:'perfil',description:'Mostra estatísticas suas ou de uma p
  const info=c.info.message?.extendedTextMessage?.contextInfo||c.info.message?.imageMessage?.contextInfo||{}
  const mentioned=info.mentionedJid||[]
  if(mentioned.length>1)return c.reply('Marque apenas uma pessoa para consultar o perfil.')
- if(c.args.length&&!mentioned.length&&!info.participant)return c.reply('Marque uma pessoa ou responda à mensagem dela. Ex.: '+c.prefix+'perfil @pessoa')
+ if(!c.isGroup&&c.args.length&&!mentioned.length&&!info.participant)return c.reply('Use o perfil no grupo para consultar apelidos.')
  const requested=mentioned[0]||info.participant||c.sender
  let target,aliases
  if(c.isGroup){
   const rows=await members(c)
-  target=await match(c,rows,requested)
+  if(!mentioned.length&&!info.participant&&c.args.length){const found=await chamada.resolveTarget(c,rows,[],c.rawArgs||c.q);if(found.error)return c.reply(found.error);target=found.row}else target=await match(c,rows,requested)
   if(!target)return c.reply('Não encontrei essa pessoa no grupo.')
   aliases=[...new Set([target.id,...target.aliases].map(normalize).filter(Boolean))]
  }else{
@@ -35,7 +36,8 @@ module.exports={name:'perfil',description:'Mostra estatísticas suas ou de uma p
  const pointData=read('jogo-da-velha.json',{pontos:{}})
  const points=numeric(pointData.pontos,aliases)
  const labelId=target.aliases?.find(id=>id.endsWith('@s.whatsapp.net'))||target.id
- const lines=['👤 *PERFIL DE '+(c.isGroup?'@'+labelId.split('@')[0]:'VOCÊ')+'*','🎮 Pontos de jogo: *'+points.toLocaleString('pt-BR')+'*']
+ const nick=c.isGroup?chamada.nickname(c,aliases):''
+ const lines=['👤 *PERFIL DE '+(c.isGroup?(nick?nick.replace(/[*_~]/g,'')+' ':'')+'@'+labelId.split('@')[0]:'VOCÊ')+'*','🎮 Pontos de jogo: *'+points.toLocaleString('pt-BR')+'*']
  const mentions=[]
  if(c.isGroup){
   const auraData=read('aura-jogo.json',{})

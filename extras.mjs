@@ -1,3 +1,4 @@
+import chamada from './hiyuki/arquivos/js/chamada.js'
 import {additionalOwner,permanentOwners,isPermanentOwner} from './owner-policy.mjs'
 import fs from 'node:fs'
 import { randomInt, randomUUID } from 'node:crypto'
@@ -134,6 +135,8 @@ function platform(id){
 export async function resolveName(ctx,id,extra=[]){
  const ids=await ownerIds(ctx.columbina,[id,...extra])
  const member=(ctx.groupMembers||[]).find(m=>[m.id,m.lid,m.phoneNumber].some(x=>ids.has(norm(x))))
+ if(member)for(const x of [member.id,member.lid,member.phoneNumber])if(x)ids.add(norm(x));
+ const nickname=chamada.nickname(ctx,[...ids]);if(nickname)return nickname;
  const cached=[...ids].map(x=>names.get(x)).filter(Boolean).sort((a,b)=>b.priority-a.priority)[0]
  const self=[ctx.columbina.user?.id,ctx.columbina.user?.lid].some(x=>ids.has(norm(x)))
  return cleanName(member?.name)||(cached?.priority===3?cached.name:'')||cleanName(member?.notify)||cached?.name||(self?cleanName(ctx.columbina.user?.name):'')||''

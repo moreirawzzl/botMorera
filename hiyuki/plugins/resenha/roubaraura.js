@@ -1,3 +1,4 @@
+const {resolveTarget,nickname}=require('../../arquivos/js/chamada')
 const {wrap}=require('../../arquivos/js/moedaGrupo')
 const {members,match,quotedMentions,tag}=require('../../arquivos/js/resenhaMembros')
 const game=require('../../arquivos/js/auraJogo')
@@ -6,12 +7,14 @@ module.exports={name:'roubar',aliases:['roubaraura','rouboaura','furtaraura'],de
  c=wrap(c);
  if(!c.isGroup)return c.reply('Só em grupos.')
  const marked=await quotedMentions(c)
- if(marked.length!==1)return c.reply('Use '+c.prefix+'roubar @pessoa (uma menção).')
- const rows=await members(c),a=await match(c,rows,c.sender),b=await match(c,rows,marked[0])
+ const rows=await members(c),a=await match(c,rows,c.sender),selected=await resolveTarget(c,rows,marked,c.rawArgs||c.q),b=selected.row
+ if(selected.error)return c.reply(selected.error)
+ if(!b)return c.reply('Marque uma pessoa ou informe o apelido cadastrado na chamada.')
  if(!a||!b)return c.reply('Não consegui identificar os jogadores.')
  const r=game.steal(c.from,a.id,b.id)
  if(r.error==='cooldown')return c.reply('⏳ Você poderá usar o '+c.prefix+'roubar novamente em '+horarioLiberacao(r.next)+' (horário de Brasília).')
  if(r.error)return c.reply(r.error)
- const text=(r.success?'⚡ *ROUBO DE AURA BEM-SUCEDIDO!*':'💀 *ROUBO DE AURA FRACASSADO!*')+'\n\n'+tag(a.id)+(r.success?' roubou ':' perdeu ')+'*'+r.amount+' aura* '+(r.success?'de ':'para ')+tag(b.id)+'.\n\n'+tag(a.id)+': '+r.attacker.toLocaleString('pt-BR')+' aura\n'+tag(b.id)+': '+r.target.toLocaleString('pt-BR')+' aura\n\nPróxima tentativa liberada em '+horarioLiberacao(r.next)+' (horário de Brasília).'
+ const label=row=>{const nick=nickname(c,[row.id,...row.aliases]);return nick?nick.replace(/[*_~`]/g,'')+' ('+tag(row.id)+')':tag(row.id)}
+ const text=(r.success?'⚡ *ROUBO DE AURA BEM-SUCEDIDO!*':'💀 *ROUBO DE AURA FRACASSADO!*')+'\n\n'+label(a)+(r.success?' roubou ':' perdeu ')+'*'+r.amount+' aura* '+(r.success?'de ':'para ')+label(b)+'.\n\n'+label(a)+': '+r.attacker.toLocaleString('pt-BR')+' aura\n'+label(b)+': '+r.target.toLocaleString('pt-BR')+' aura\n\nPróxima tentativa liberada em '+horarioLiberacao(r.next)+' (horário de Brasília).'
  return c.columbina.sendMessage(c.from,{text,mentions:[a.id,b.id]},{quoted:c.info})
 }}
