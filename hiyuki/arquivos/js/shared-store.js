@@ -1,6 +1,6 @@
 const {AsyncLocalStorage}=require('node:async_hooks'),{randomUUID,createHash}=require('node:crypto'),path=require('node:path');
 const enabled=process.env.BOT_SHARED_DB==='1',scope=new AsyncLocalStorage();
-const docs=new Set(['aura-jogo.json','jogo-da-velha.json','ranking-corno.json','blackjack.json','aura-desafios.json','entretenimento.json']);
+const docs=new Set(['aura-jogo.json','jogo-da-velha.json','ranking-corno.json','blackjack.json','aura-desafios.json','entretenimento.json','detetive-v2.json','truco-paulista.json']);
 const base=()=>{const u=new URL(process.env.BOT_SUPABASE_URL||'');if(u.protocol!=='https:'||!u.hostname.endsWith('.supabase.co')||u.pathname!=='/'||u.username||u.password||u.search||u.hash)throw Error('URL Supabase inválida');return u.origin};
 let auth,loginPending;
 async function token(force=false){
@@ -25,11 +25,11 @@ function rank(group,local){if(!enabled)return local();const current=scope.getSto
 const key=(group,id)=>createHash('sha256').update(group+'\0'+id).digest('hex');
 async function count(m){const group=m.key.remoteJid,id=m.key.participantAlt||m.key.participant;if(!group?.endsWith('@g.us')||!id||m.key.fromMe||!m.key.id)return;return rpc('paneleiro_count',{p_key:key(group,m.key.id),p_group:group,p_person:id})}
 async function ready(){
- if(!enabled)return;
+ if(!enabled){console.warn('ATENÇÃO: BOT_SHARED_DB não está ativo. Esta sessão usará arquivos locais e não sincronizará os saldos.');return;}
  if(!process.env.BOT_SUPABASE_KEY||!process.env.BOT_DB_EMAIL||!process.env.BOT_DB_PASSWORD)throw Error('Credenciais compartilhadas ausentes');
  const rows=await request('/rest/v1/paneleiro_shared_state?id=eq.1&select=imported,revision');if(rows.length!==1||!rows[0].imported)throw Error('Banco não importado ou conta sem autorização');console.log('Supabase: banco compartilhado autorizado; revisão '+rows[0].revision);
 }
-const extra=new Set(['velha','ranking','pontos','addpontos','tirarpontos','apostarauravelha','blackjack','corno','rankcorno','addpontocorno','moeda','addaura','tiraraura','distribuiraura','roubaraura','daily','rankgrupo','rankaura','novaaura']);
+const extra=new Set(['velha','ranking','pontos','addpontos','tirarpontos','apostarauravelha','blackjack','corno','rankcorno','addpontocorno','moeda','addaura','tiraraura','distribuiraura','roubaraura','daily','rankgrupo','rankaura','novaaura','rankgrupos','truco']);
 const sharedCommand=(name,category)=>category==='resenha'||extra.has(name);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function command(ctx,canonical,plugin){

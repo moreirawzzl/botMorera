@@ -1,6 +1,8 @@
+import {permanentOwners} from './owner-policy.mjs'
+import {memberCheck,manageMember} from './member-access.mjs'
 import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
-import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
+import { registerExtras, muted, temPermissaoDono, temPermissaoIntegral, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
 import fs from 'node:fs'
 import { donosJid, donoJid } from './owner-config.mjs'
 import os from 'node:os'
@@ -24,6 +26,7 @@ export const nomeBot = NomeDoBot
 const manager = new Manager()
 manager.carregarPlugins()
 registerExtras(manager)
+manager.commands.set('limites',{name:'limites',category:'admin',description:'Administra limites diários e comandos por membro.',execute:manageMember})
 manager.commands.set('figaudio', { name: 'figaudio', description: 'Cria figurinha com som', category: 'cmds-aleatorios' })
 
 let groupPolicies=new Map();
@@ -131,7 +134,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const alias=!existing&&custom.aliases?.find(x=>x.name===original);
   const resolved=alias?.target||original;
   const plugin=manager.ObterComando(resolved);
-  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key))return reply(own.reply);if(unknownCommandAudioGroup&&from===unknownCommandAudioGroup&&fs.existsSync(unknownCommandAudioPath)){try{return await sock.sendMessage(from,{audio:fs.readFileSync(unknownCommandAudioPath),mimetype:'audio/mp4',ptt:false},{quoted:info})}catch(e){console.error('Áudio de comando inexistente:',e.message)}}return reply(custom.unknownReply||'Comando não encontrado. Consulte '+prefix+'menu.');}
+  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key)){const access=await memberCheck(sock,info,original);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);return reply(own.reply);}if(unknownCommandAudioGroup&&from===unknownCommandAudioGroup&&fs.existsSync(unknownCommandAudioPath)){try{return await sock.sendMessage(from,{audio:fs.readFileSync(unknownCommandAudioPath),mimetype:'audio/mp4',ptt:false},{quoted:info})}catch(e){console.error('Áudio de comando inexistente:',e.message)}}return reply(custom.unknownReply||'Comando não encontrado. Consulte '+prefix+'menu.');}
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
@@ -143,6 +146,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
   const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
   if(!await groupCommandAllowed(sock,info,resolved))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
+  if(canonical!=='limites'&&!isFullOwner){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
   if (plugin.category === 'resenha' && !(brand?brand.resenha:manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
@@ -157,7 +161,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     const categorias = categoria ? [categoria] : manager.categories.filter(c => c !== 'menu' && (c !== 'admin' || isAdm) && (c !== 'dono' || isDono))
     const titulos = {'cmds-aleatorios':'🎮 ENTRETENIMENTO & MÍDIA',admin:'🛡️ ADMINISTRAÇÃO',dono:'👑 PROPRIETÁRIO',resenha:'😂 RESENHA',premium:'💎 PREMIUM',downloads:'📥 DOWNLOADS',efeitos:'✨ EFEITOS',midias:'🎨 MÍDIAS','inteligencia-ia':'🤖 IA',rpg:'🎲 RPG'}
     const secoes = categorias.map(cat => {
-      const cmds = menus.getCommandsByFolder(cat).filter(c=>!disabled.includes(c.name)&&(custom.permissions?.[c.name]!=='admins'||isAdm)).sort((a,b)=>a.name.localeCompare(b.name))
+      const cmds = menus.getCommandsByFolder(cat).filter(c=>!commandDisabled(disabled,c.name)&&(!Object.entries(custom.permissions||{}).some(([k,v])=>canonicalName(k)===canonicalName(c.name)&&v==='admins')||isAdm)).sort((a,b)=>a.name.localeCompare(b.name))
       if (!cmds.length) return ''
       return '╭─ *'+(titulos[cat]||cat.toUpperCase())+'*\n'+cmds.map(c=>'│ '+prefix+c.name+' — '+(c.description||'Comando')).join('\n')+'\n╰─────────────'
     }).filter(Boolean)

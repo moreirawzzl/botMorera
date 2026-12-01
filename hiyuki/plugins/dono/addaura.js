@@ -1,7 +1,7 @@
 const {wrap}=require('../../arquivos/js/moedaGrupo')
 const {members,match,quotedMentions,tag}=require('../../arquivos/js/resenhaMembros')
 const game=require('../../arquivos/js/auraJogo')
-module.exports={name:'addaura',description:'Dono principal: adiciona aura. Ex.: .addaura eu 500 ou .addaura @pessoa 500',async execute(c){
+module.exports={name:'addaura',description:'Proprietários: adiciona aura. Ex.: .addaura eu 500 ou .addaura @pessoa 500',async execute(c){
  c=wrap(c);
  if(!c.isDono)return c.reply('Exclusivo do dono principal.')
  if(!c.isGroup)return c.reply('Só em grupos.')

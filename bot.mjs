@@ -1,9 +1,10 @@
+import {isPermanentOwner} from './owner-policy.mjs'
+import {memberCheck} from './member-access.mjs'
 import autoSticker from './hiyuki/arquivos/js/autosticker.js'
 import {media as convertMedia} from './paneleiro.mjs'
 import {cloudAuth,cloudAuthEnabled} from './cloud-auth.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import {startPlayerBridge,linkPlayer,isLinkCommand,isRemoteBlocked,remoteBlocked,idsFor,recordXP,recordOperation} from './player-bridge.mjs'
-import { commercial } from './commercial.mjs'
 import './runtime-info.mjs'
 import moderacao from './hiyuki/arquivos/js/moderacao.js'
 import rankinggrupo from './hiyuki/arquivos/js/rankinggrupo.js'
@@ -53,8 +54,8 @@ const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
 let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
 try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved)){panelPolicies=new Map(saved.map(g=>[g.jid,g]));applyGroupPolicies(saved);}}catch{}
 const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(p.clientUntil&&p.clientUntil<=Date.now())||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
-process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies)){panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));applyGroupPolicies(m.policies);}}});
-const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
+process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies)){panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));applyGroupPolicies(m.policies);panelSend({type:'panel-policy-applied',revisions:m.policies.filter(g=>Number.isSafeInteger(g.settingsRevision)).map(g=>({jid:g.jid,revision:g.settingsRevision}))});}}});
+const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,instance:papel,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
 setInterval(panelStatus,15000).unref();
 const panelInventory=async sock=>{try{const groups=await sock.groupFetchAllParticipating();panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}catch(e){console.error('Inventário do painel:',e.message);}};
 const panelHeavy=cmd=>/^(figaudio|fig|sticker|figfrase|play|mp4|tomp3|removerfundo|ocr|pdf|zip|togif|toimg|transcrever|traduziraudio|resumiraudio)$/.test(cmd);
@@ -201,6 +202,7 @@ async function iniciar() {
   function enfileirar(chave) {
     fila = fila.then(async () => {
       const pedido = registro.pedidos[chave]
+      if(pedido&&!pedido.jid?.endsWith('@g.us'))return;
       if (!pedido || ativo !== sock || !responde(pedido.jid)) return
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
       if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donosJid))){registro.pedidos[chave]=null;salvar();return}
@@ -280,6 +282,7 @@ async function iniciar() {
   })
 
   const recentes = new Set()
+  const privateNotices = new Map()
   // Confirm receipt once, only for live commands; reaction failure must not block execution.
   const reacted = new Set()
   function reactCommand(m) {
@@ -339,13 +342,6 @@ async function iniciar() {
         if(restricted){if(emGrupo)await sock.sendMessage(jid,{delete:m.key}).catch(()=>{});continue;}
         reactCommand(m);await linkPlayer(sock,m,comando,donoPrincipal);continue;
       }
-      if(!emGrupo&&aoVivo&&!historico&&(!restricted||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4]|comprar arquivo|revender arquivo|por no meu grupo|colocar no meu grupo|por na minha comunidade|colocar na minha comunidade)$/i.test(comando))&&(!m.key.fromMe||/^(?:\.?(?:iniciar|inciar|tiktok|instagram|outros|comprararquivo|revenderarquivo|grupo|comunidade|contratar|teste|voltar|cancelar)|[1-4])$/i.test(comando))){
-        if(recentes.has(chave))continue;
-        if(await commercial(sock,m,comando,{owner:donoPrincipal,authDir:pastaAuth})){
-          if(comando.startsWith(prefixo(jid)))reactCommand(m);
-          recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);continue;
-        }
-      }
       if(restricted)continue
 
       const prefix = prefixo(jid)
@@ -368,6 +364,7 @@ async function iniciar() {
       if(emGrupo&&!(await groupCommandAllowed(sock,m,'figaudio'))){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Comando desativado ou restrito neste grupo.',m).catch(()=>{});continue;}
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
+      if(emGrupo){const access=await memberCheck(sock,m,'figaudio');if(!access.allowed){if(aoVivo&&!access.duplicate)await responderTexto(sock,jid,access.reason,m).catch(()=>{});continue;}}
       if(aoVivo&&!historico)reactCommand(m)
       console.log('Comando '+prefix+'figaudio recebido.')
       if(emGrupo&&aoVivo)panelSend({type:'panel-command',jid,ms:0,heavy:true});

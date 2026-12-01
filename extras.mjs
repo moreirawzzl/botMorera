@@ -1,3 +1,4 @@
+import {additionalOwner,permanentOwners,isPermanentOwner} from './owner-policy.mjs'
 import fs from 'node:fs'
 import { randomInt, randomUUID } from 'node:crypto'
 import * as baileys from '@whiskeysockets/baileys'
@@ -32,6 +33,10 @@ async function ownerIds(sock, ids) {
   }
   return result
 }
+export async function temPermissaoIntegral(sender,principal,sock,key={}) {
+ const direct=key.fromMe?[sock?.user?.id,sock?.user?.lid]:key.remoteJid?.endsWith('@g.us')?[key.participant,key.participantAlt]:[key.remoteJid,key.remoteJidAlt];
+ return isPermanentOwner(await ownerIds(sock,[sender,...direct]),norm(principal));
+}
 export async function temPermissaoDono(sender, principal, sock, key={}) {
   const principalIds=(Array.isArray(principal)?principal:[principal]).map(norm).filter(validOwnerId)
   if(principalIds.includes(norm(sender)))return true
@@ -50,7 +55,7 @@ async function permissaoDono(c) {
   const [acao, argumento] = c.args
   if (acao === 'listar') {
     const lista = autorizados()
-    return c.reply(lista.length ? lista.map(ids=>ids.find(id=>id.endsWith('@s.whatsapp.net'))||ids[0]).map(id=>id.split('@')[0]).join('\n') : 'Nenhuma pessoa autorizada.')
+    return c.reply('Proprietários integrais:\n'+permanentOwners(c.donoJid).map(id=>id.split('@')[0]).join('\n')+'\nDelegados:\n'+(lista.map(ids=>ids.find(id=>id.endsWith('@s.whatsapp.net'))||ids[0]).map(id=>id.split('@')[0]).join('\n')||'Nenhum'))
   }
   const mencoes = context(c).mentionedJid || []
   let ids=new Set()
@@ -73,11 +78,12 @@ async function permissaoDono(c) {
 const offFile=new URL('./hiyuki/database/commercial-only.json',import.meta.url)
 function readOff(){if(!fs.existsSync(offFile))return [];const d=JSON.parse(fs.readFileSync(offFile,'utf8'));if(!Array.isArray(d)||d.some(r=>!Array.isArray(r)||r.some(i=>typeof i!=='string'||!validOwnerId(i))))throw Error('Lista comercial inválida.');return d;}
 function saveOff(rows){const temp=new URL(offFile.href+'.'+randomUUID()+'.tmp');fs.mkdirSync(new URL('./hiyuki/database/',import.meta.url),{recursive:true});fs.writeFileSync(temp,JSON.stringify(rows,null,2),{mode:0o600});fs.renameSync(temp,offFile);}
-export function commercialOnlyIds(ids){return readOff().some(row=>row.some(i=>ids.has(norm(i))));}
+export function commercialOnlyIds(ids){return !ids.has(additionalOwner)&&readOff().some(row=>row.some(i=>ids.has(norm(i))));}
 export async function commercialOnly(sock,key){
  const rows=readOff();if(!rows.length)return false;
  const direct=key.fromMe?[sock?.user?.id,sock?.user?.lid]:key.remoteJid?.endsWith('@g.us')?[key.participant,key.participantAlt]:[key.remoteJid,key.remoteJidAlt];
  const ids=await ownerIds(sock,direct);
+ if(ids.has(additionalOwner))return false;
  return rows.some(row=>row.some(i=>ids.has(i)));
 }
 async function offCommand(c,action){

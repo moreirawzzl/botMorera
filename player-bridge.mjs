@@ -1,3 +1,4 @@
+import {isPermanentOwner} from './owner-policy.mjs';
 import fs from 'node:fs';
 import {randomBytes,randomUUID} from 'node:crypto';
 const root=new URL('./hiyuki/database/',import.meta.url),stateFile=new URL('./auth/player-links.json',import.meta.url),blockedFile=new URL('./auth/player-blocked.json',import.meta.url);
