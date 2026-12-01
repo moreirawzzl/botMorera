@@ -1,3 +1,4 @@
+import {isLiveMessage,suppressSignalKeyLogs} from './message-ingress.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
 import {memberCheck} from './member-access.mjs'
@@ -27,6 +28,7 @@ import {
   temAudio, duracao, gerarAudio, gerarFigurinha
 } from './lib.mjs'
 
+suppressSignalKeyLogs()
 await sharedDB.ready()
 const makeWASocket = Baileys.default || Baileys.makeWASocket
 const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = Baileys
@@ -325,14 +327,17 @@ async function iniciar() {
     void Promise.resolve().then(() => sock.sendMessage(jid, { react: { text: '⚡', key: m.key } })).catch(() => {})
   }
   const inventoryTimer=setInterval(()=>{if(ativo===sock)void panelInventory(sock);else if(ativo&&ativo!==sock)clearInterval(inventoryTimer);},60000);inventoryTimer.unref();
-  async function receber(messages, historico, aoVivo) {
-    debugMessage('lote recebido',`quantidade=${messages.length} aoVivo=${aoVivo} historico=${historico}`);
+  async function receber(messages, historico, eventType) {
+    debugMessage('lote recebido',`quantidade=${messages.length} tipo=${eventType} historico=${historico}`);
     for (const m of messages) {
       try {
       if (!m.message || !m.key?.id) continue
       rememberName(m)
       const horario = Number(m.messageTimestamp)
+      const aoVivo=!historico&&isLiveMessage(eventType,horario,conectadoEm);
       if (historico && !(horario >= registro.desde)) continue
+      if(!aoVivo&&!historico){debugMessage('append antigo ignorado');continue;}
+      if(aoVivo&&eventType==='append')debugMessage('append recente aceito como mensagem ao vivo');
 
       const conteudo = Baileys.normalizeMessageContent
         ? Baileys.normalizeMessageContent(m.message)
@@ -445,8 +450,8 @@ async function iniciar() {
       }catch(e){console.error('Falha ao processar mensagem:',e.message);}
     }
   }
-  sock.ev.on('messages.upsert', ({ messages, type }) => receber(messages, false, type === 'notify').catch(e => console.log(e.message)))
-  sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, false).catch(e => console.log(e.message)) })
+  sock.ev.on('messages.upsert', ({ messages, type }) => receber(messages, false, type).catch(e => console.log(e.message)))
+  sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.log(e.message)) })
   sock.ev.on('group-participants.update', evento => {if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
 }
 
