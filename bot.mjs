@@ -54,7 +54,7 @@ let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
 try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved)){panelPolicies=new Map(saved.map(g=>[g.jid,g]));applyGroupPolicies(saved);}}catch{}
 const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(p.clientUntil&&p.clientUntil<=Date.now())||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
 process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies)){panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));applyGroupPolicies(m.policies);panelSend({type:'panel-policy-applied',revisions:m.policies.filter(g=>Number.isSafeInteger(g.settingsRevision)).map(g=>({jid:g.jid,revision:g.settingsRevision}))});}}});
-const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
+const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,instance:papel,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
 setInterval(panelStatus,15000).unref();
 const panelInventory=async sock=>{try{const groups=await sock.groupFetchAllParticipating();panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}catch(e){console.error('Inventário do painel:',e.message);}};
 const panelHeavy=cmd=>/^(figaudio|fig|sticker|figfrase|play|mp4|tomp3|removerfundo|ocr|pdf|zip|togif|toimg|transcrever|traduziraudio|resumiraudio)$/.test(cmd);
@@ -278,6 +278,7 @@ async function iniciar() {
       panelConnection='online';panelStatus();void panelInventory(sock);
       const id = Baileys.jidNormalizedUser(sock.user.id)
       papel = id === donoPrincipal ? 'moreira' : 'andrade'
+      panelStatus()
       if(cloudAuthEnabled&&papel!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
       console.log('Sessao:',papel,'| roteamento por grupo ativado')
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
