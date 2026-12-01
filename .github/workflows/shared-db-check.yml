@@ -21,3 +21,5 @@ jobs:
           for f in shared-store auraJogo velha rankingCorno rankinggrupo blackjack auraDesafios entretenimento; do node --check "hiyuki/arquivos/js/$f.js"; done
       - run: npm ci --ignore-scripts --no-audit
       - run: node --test test/shared-db.test.mjs test/cloud-auth.test.mjs test/welcome.test.mjs
+
+      - run: node --check hiyuki/arquivos/js/api-integrations.js && node --test test/api-integrations.test.mjs
