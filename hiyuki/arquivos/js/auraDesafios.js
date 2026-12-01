@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),{randomInt,randomUUID}=req
 const {words,quiz}=require('./auraDesafiosBanco')
 const {members,match,tag}=require('./resenhaMembros')
 const {gamePrize}=require('./auraJogo')
+const progresso=require('./progressoJogadores')
 const file=path.resolve(__dirname,'../../database/aura-desafios.json')
 const read=()=>shared.read(file,{},()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{})
 const save=d=>shared.save(file,d,()=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d));fs.renameSync(file+'.tmp',file)})
@@ -61,8 +62,11 @@ async function execute(c,type){
   r.winner=me.id;save(d)
   const prize=gamePrize(c.from,me.id,r.id)
   if(prize.error)return c.reply(prize.error)
+  const progress=progresso.record(c.from,me.id,type+'_win')
   delete g.active[type];save(d)
-  return c.columbina.sendMessage(c.from,{text:'🏆 '+tag(me.id)+' acertou! Resposta: *'+r.answer.toUpperCase()+'*\n+100 aura\nSaldo: '+prize.score.toLocaleString('pt-BR')+' aura.',mentions:[me.id]},{quoted:c.info})
+  const mission=progress.missionCompleted?'\n⭐ Missão diária concluída: +1 estrela!':''
+  const badges=progress.newAchievements.length?'\n🏅 Nova conquista: '+progress.newAchievements.map(x=>x.title).join(', '):''
+  return c.columbina.sendMessage(c.from,{text:'🏆 '+tag(me.id)+' acertou! Resposta: *'+r.answer.toUpperCase()+'*\n+100 aura\nSaldo: '+prize.score.toLocaleString('pt-BR')+' aura.'+mission+badges,mentions:[me.id]},{quoted:c.info})
  }
  if(type==='forca'&&r.errors>=6){delete g.active[type];save(d);return c.reply('Fim de jogo! A palavra era *'+r.answer.toUpperCase()+'*.')}
  save(d)

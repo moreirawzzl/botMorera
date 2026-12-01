@@ -188,11 +188,18 @@ export async function boasVindas(sock, { id, action, participants }) {
     const file = new URL(name,jsonDir)
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : fallback
   }
-  const brand=groupBrand(id);
-  if (!['add','remove'].includes(action) || (brand?!(action==='add'?brand.welcome:brand.goodbye):!read('welkon.json',[]).includes(id))) return
-  const saudacao = action === 'add' ? (brand?brand.welcomeText:read('legendas.json',{})[id]) || 'Bem-vindo(a) ao grupo!' : brand?.goodbyeText||'Saiu do grupo.'
+  const brand=groupBrand(id)
+  if (!['add','remove'].includes(action) || (brand ? !(action==='add'?brand.welcome:brand.goodbye) : !read('welkon.json',[]).includes(id))) return
+  const template = action === 'add' ? (brand ? brand.welcomeText : read('legendas.json',{})[id]) || 'Bem-vindo(a) ao grupo!' : brand?.goodbyeText || 'Saiu do grupo.'
+  let groupName = ''
+  if (/\{grupo\}/i.test(template)) {
+    try { groupName = (await sock.groupMetadata(id)).subject || 'este grupo' } catch { groupName = 'este grupo' }
+  }
   for (const p of participants) {
     const jid = typeof p === 'string' ? p : p.id
-    await sock.sendMessage(id,{ text:'@'+jid.split('@')[0]+' '+saudacao, mentions:[jid] })
+    const mention = '@' + jid.split('@')[0]
+    let text = template.replace(/\{nome\}/gi, mention).replace(/\{grupo\}/gi, groupName.slice(0,100))
+    if (!/\{nome\}/i.test(template)) text = mention + ' ' + text
+    await sock.sendMessage(id,{ text, mentions:[jid] })
   }
 }

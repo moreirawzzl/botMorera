@@ -6,10 +6,10 @@ const labels = {
  admin:'🛡️ ADMINISTRAÇÃO', dono:'👑 DONO', resenha:'😂 RESENHA', premium:'💎 PREMIUM',
  downloads:'📥 DOWNLOADS', efeitos:'✨ EFEITOS', midias:'📷 MÍDIAS', rpg:'⚔️ RPG', menu:'📋 OUTROS MENUS'
 }
-const fig = new Set(['fig','sticker','s','figaudio','figfrase','togif','toimg','figu','figurinha','quote','frase'])
+const fig = new Set(['fig','sticker','s','figaudio','figfrase','togif','toimg','figu','figurinha','colecaofig','quote','frase'])
 const musicas = new Set(['play','mp4','spotify','letra'])
 const utilidades = new Set(['ping','cep','cotacao','clima','lembrete','traduzir','qrcode','pdf','zip','extrairpdf','lerqrcode','traduziraudio','resumiraudio','pesquisar','transcrever','resumo','noticias','dicionario','ddd','versao'])
-const jogos = new Set(['apostarauravelha','velha','ranking','pontos','jogodavelha','addpontos','tirarpontos','corno','rankcorno','tribunal'])
+const jogos = new Set(['apostarauravelha','velha','ranking','pontos','jogodavelha','addpontos','tirarpontos','corno','rankcorno','tribunal','missao','conquistas'])
 const ordem = Object.keys(labels)
 const descriptions = {
   ping:'Mede o tempo de resposta, recorde, média e memória do bot.',
@@ -27,6 +27,10 @@ const descriptions = {
   "info": "Mostra informações do bot.",
   "provavel": "Sorteia uma porcentagem. Ex.: .provavel ganhar hoje",
   "enquete": "Cria enquete. Ex.: .enquete Pergunta | Sim | Não",
+  "votarsugestao": "Publica uma ideia no grupo para votação. Ex.: .votarsugestao Adicionar um quiz de música",
+  "colecaofig": "Salva figurinhas por tema. Responda a uma figurinha com .colecaofig salvar memes",
+  "missao": "Mostra sua missão diária e a recompensa em estrelas.",
+  "conquistas": "Mostra suas medalhas e estatísticas neste grupo.",
   "sticker": "Transforma foto ou vídeo marcado em figurinha.",
   "fig": "Cria uma figurinha de mídia.",
   "figaudio": "Cria figurinha com áudio a partir de vídeo.",
@@ -49,6 +53,7 @@ const descriptions = {
   "marcar": "Marca membros do grupo.",
   "grupo": "Gerencia abertura e fechamento do grupo.",
   "bemvindo": "Configura mensagens de boas-vindas.",
+  "modalert": "Ativa avisos aos administradores após infrações repetidas.",
   "addpontos": "Adiciona pontos. Ex.: .addpontos 100",
   "tirarpontos": "Retira pontos. Ex.: .tirarpontos 50",
   "limparfotos": "Remove fotos guardadas pelo bot.",

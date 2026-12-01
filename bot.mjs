@@ -187,10 +187,28 @@ async function processarVideo(sock, m, jid, vigente, solicitacao) {
   }
 }
 
+let reconnect405=0,waWebVersion,waWebVersionAt=0,waWebVersionPending
+async function latestWaWebVersion(force=false){
+ if(force)waWebVersionAt=0
+ if(waWebVersion&&Date.now()-waWebVersionAt<30*60*1000)return waWebVersion
+ if(waWebVersionPending)return waWebVersionPending
+ waWebVersionPending=(async()=>{
+  try{
+   const result=await Baileys.fetchLatestWaWebVersion()
+   if(!Array.isArray(result?.version))return undefined
+   waWebVersion=result.version;waWebVersionAt=Date.now()
+   if(result.error)console.error('Não consegui consultar a versão atual do WhatsApp Web; usando a versão incluída no Baileys.')
+   else console.log('Versão do WhatsApp Web:',waWebVersion.join('.'))
+   return waWebVersion
+  }catch(e){console.error('Falha ao consultar a versão do WhatsApp Web:',e.message);return waWebVersion}
+ })()
+ try{return await waWebVersionPending}finally{waWebVersionPending=undefined}
+}
 let cloudState;
 async function iniciar() {
   const { state, saveCreds } = cloudAuthEnabled ? (cloudState ||= await cloudAuth(Baileys)) : await useMultiFileAuthState(pastaSessao)
-  const sock = makeWASocket({ auth: state, logger })
+  const version=await latestWaWebVersion()
+  const sock = makeWASocket({ auth: state, logger, ...(version?{version}:{}) })
   let conectadoEm
   const sendOriginal = sock.sendMessage.bind(sock)
   const relayOriginal = sock.relayMessage.bind(sock)
@@ -276,7 +294,13 @@ async function iniciar() {
       } else if (code === DisconnectReason.loggedOut) {
         console.log('Sessao encerrada no celular. Inicie com --parear para conectar novamente.')
       } else {
-        setTimeout(()=>iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)}),3000)
+        if(code===405){
+          if(reconnect405===0){
+            reconnect405=1;waWebVersionAt=0
+            console.log('Falha 405 no handshake. Vou atualizar a versão do WhatsApp Web e tentar mais uma vez.')
+            setTimeout(()=>iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)}),5000)
+          }else console.error('O WhatsApp repetiu o erro 405. Parei as tentativas para evitar o loop; reinicie o bot para tentar de novo.')
+        }else setTimeout(()=>iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)}),3000)
       }
     }
   })

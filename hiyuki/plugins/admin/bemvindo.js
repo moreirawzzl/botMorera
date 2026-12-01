@@ -3,7 +3,7 @@ const path = require('path')
 
 module.exports = {
 name: 'bemvindo',
-description: 'Ativa/desativa ou configura a mensagem de boas-vindas no grupo',
+description: 'Ativa/desativa ou personaliza a mensagem de boas-vindas do grupo',
 category: 'admin',
 aliases: ['welcome', 'boasvindas', 'w'],
 
@@ -37,7 +37,7 @@ await reply(`🌕 SISTEMA DE BOAS-VINDAS ATIVADO!
 🎐 Uma mensagem de boas-vindas sera enviada quando novos membros entrarem.
 🎐 Uma mensagem de despedida sera enviada quando membros sairem.
 
-Para personalizar a legenda, use: ${prefix}bemvindo legenda Sua mensagem aqui`)
+Para personalizar, use: ${prefix}bemvindo legenda Olá {nome}, seja bem-vindo ao {grupo}!`)
 
 } else if (subCommand === 'off' || subCommand === '0' || subCommand === 'desativar') {
 if (!welcomeGroups.includes(from)) {
@@ -60,7 +60,7 @@ fs.writeFileSync(legendasPath, JSON.stringify(legendas, null, 2))
 await reagir('✅')
 await reply(`📝 LEGENDA PERSONALIZADA REMOVIDA!\n\nAgora sera usada a mensagem padrao: "Bem-vindo(a) ao grupo!"`)
 } else {
-await reply(`📝 Nenhuma legenda personalizada esta ativa no momento!\n\nUse: ${prefix}bemvindo legenda Sua mensagem aqui`)
+await reply(`📝 Nenhuma legenda personalizada esta ativa no momento!\n\nUse: ${prefix}bemvindo legenda Olá {nome}, seja bem-vindo ao {grupo}!`)
 }
 return
 }
@@ -73,24 +73,19 @@ legendas[from] = novaMsg
 fs.writeFileSync(legendasPath, JSON.stringify(legendas, null, 2))
 
 await reagir('✅')
-await reply(`📝 LEGENDA PERSONALIZADA DEFINIDA!\n\nNova mensagem:\n"${novaMsg}"\n\nExemplo de uso quando alguem entrar:\n@usuario, ${novaMsg}`)
+await reply(`📝 MENSAGEM PERSONALIZADA DEFINIDA!\n\nNova mensagem:\n"${novaMsg}"\n\nVocê pode usar {nome} para marcar a pessoa e {grupo} para inserir o nome do grupo.`)
 
 } else if (subCommand === 'test' || subCommand === 'testar') {
 const legendaAtual = legendas[from] || 'Bem-vindo(a) ao grupo!'
 const testJid = info.key.participant || info.key.remoteJid
-const numeroTeste = testJid.split('@')[0]
-
-await columbina.sendMessage(from, {
-image: { url: 'https://files.catbox.moe/mjxxwp.jpeg' },
-caption: `╭᯽༊·˚༊·˚˚₊‧꒰ა ᯽ ໒꒱ ‧₊˚˚༊·˚༊᯽╮
-            𝗕𝗲𝗺-𝘃𝗶𝗻𝗱𝗼(𝗮):
-@${numeroTeste}!
-
-*Legenda:* ${legendaAtual}
-
-╰᯽༊·˚༊·˚˚₊‧꒰ა ᯽ ໒꒱ ‧₊˚˚༊·˚༊᯽╯`,
-mentions: [testJid]
-})
+const tag = '@' + testJid.split('@')[0]
+let preview = legendaAtual.replace(/\{nome\}/gi, tag)
+if (/\{grupo\}/i.test(preview)) {
+try { preview = preview.replace(/\{grupo\}/gi, (await columbina.groupMetadata(from)).subject || 'este grupo') }
+catch { preview = preview.replace(/\{grupo\}/gi, 'este grupo') }
+}
+if (!/\{nome\}/i.test(legendaAtual)) preview = tag + ' ' + preview
+await columbina.sendMessage(from, { text: '👋 *Prévia da mensagem de boas-vindas*\n\n' + preview, mentions: [testJid] })
 
 await reagir('✅')
 
@@ -107,6 +102,7 @@ COMANDOS DISPONIVEIS:
 ▸ ${prefix}bemvindo on - Ativar
 ▸ ${prefix}bemvindo off - Desativar
 ▸ ${prefix}bemvindo legenda <msg> - Definir legenda
+  Use {nome} para marcar a pessoa e {grupo} para inserir o nome do grupo.
 ▸ ${prefix}bemvindo legenda - Remover legenda personalizada
 ▸ ${prefix}bemvindo test - Testar mensagem
 ▸ ${prefix}bemvindo status - Ver status atual`)
@@ -128,7 +124,7 @@ Legenda atual: "${legendaAtual}"
 ▸ ${prefix}bemvindo test - Testar legenda
 ▸ ${prefix}bemvindo status - Status completo
 
-Exemplo: ${prefix}bemvindo legenda Seja muito bem-vindo(a)! 🌸`)
+Exemplo: ${prefix}bemvindo legenda Olá {nome}, seja bem-vindo ao {grupo}! 🌸`)
 }
 }
 }

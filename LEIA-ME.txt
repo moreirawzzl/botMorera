@@ -34,3 +34,18 @@ DICAS
 - Para mudar o tempo maximo do video, edite DURACAO_MAXIMA no bot.mjs.
 - Se aparecer "Nao consegui fazer a figurinha", cole a mensagem do CMD
   para o Claude ajustar.
+
+RECURSOS DE GRUPO
+-----------------
+- .quiz e .forca: jogos coletivos que já recompensam com aura.
+- .daily: resgate diário de aura; .missao mostra o desafio do dia e
+  .conquistas mostra medalhas, estatísticas e estrelas.
+- Configure .bemvindo legenda Olá {nome}, seja bem-vindo ao {grupo}!
+  Os campos {nome} e {grupo} são opcionais.
+- .votarsugestao <ideia> publica uma votação nativa do WhatsApp no grupo.
+- Responda a uma figurinha com .colecaofig salvar <tema>. Use
+  .colecaofig lista, enviar <número>, remover <número> ou apagar confirmar.
+  A coleção é particular, salva localmente e aceita até 20 figurinhas.
+- Para proteção: admins podem ativar .antilink on e .antiflood on.
+  .modalert on avisa os administradores depois de três infrações em dez
+  minutos. O bot precisa ser administrador para apagar as mensagens.
