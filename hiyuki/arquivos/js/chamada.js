@@ -18,7 +18,7 @@ function aliasFrom(raw,names,quoted=false){
  const sep=body.match(/\s{2,}/);if(sep)return clean(body.slice(sep.index+sep[0].length))
  return ''
 }
-const heading=k=>'> め '+labels[k]+' め'
+const heading=(c,k)=>'╭─ *'+(clean(c.brand?.name||'BOT PANELEIRO').slice(0,60)||'BOT PANELEIRO')+'*\n│ 📋 Chamada • '+labels[k]+'\n╰────────────'
 function group(d,id){return d[id]||(d[id]={active:{},rank:{}})}
 function entries(g){return g.chamada||(g.chamada={})}
 function same(row,id){return row.id===id||row.aliases.includes(id)}
@@ -35,8 +35,8 @@ async function execute(c,op){
   const list=Object.entries(records).filter(([,v])=>v.category===k).map(([id,v])=>({row:rows.find(r=>same(r,id)),alias:v.alias})).filter(x=>x.row).sort((a,b)=>a.alias.localeCompare(b.alias,'pt-BR'))
   const page=rest?Number(rest):1;if(!Number.isSafeInteger(page)||page<1||page>Math.max(1,Math.ceil(list.length/50)))return c.reply('Página inválida.')
   const slice=list.slice((page-1)*50,page*50)
-  if(!slice.length)return c.reply('Nenhum integrante cadastrado nesta categoria.\n'+heading(k))
-  return c.columbina.sendMessage(c.from,{text:'💜 *CHAMADA — '+labels[k]+'*\n\n'+slice.map((v,i)=>(i+1+(page-1)*50)+'. '+tag(v.row.id)+' — '+v.alias).join('\n')+'\n\nTotal: '+list.length+' · Página '+page+'/'+Math.ceil(list.length/50)+'\n'+heading(k),mentions:slice.map(v=>v.row.id)},{quoted:c.info})
+  if(!slice.length)return c.reply('Nenhum integrante cadastrado nesta categoria.\n'+heading(c,k))
+  return c.columbina.sendMessage(c.from,{text:heading(c,k)+'\n\n'+slice.map((v,i)=>'▸ '+(i+1+(page-1)*50)+'. *'+v.alias+'* — '+tag(v.row.id)).join('\n')+'\n\nTotal: '+list.length+' · Página '+page+'/'+Math.ceil(list.length/50),mentions:slice.map(v=>v.row.id)},{quoted:c.info})
  }
  if(!m)return c.reply(usage(c))
  const selected=await target(c,rows)
@@ -53,10 +53,10 @@ async function execute(c,op){
   const keys=old.filter(id=>records[id].category===k)
   if(!keys.length)return c.reply('Este integrante não está cadastrado nessa categoria.')
   for(const id of keys)delete records[id]
-  save(d);return c.columbina.sendMessage(c.from,{text:'✅ '+tag(row.id)+' removido da chamada.\n'+heading(k),mentions:[row.id]},{quoted:c.info})
+  save(d);return c.columbina.sendMessage(c.from,{text:heading(c,k)+'\n\n🗑️ Registro removido\n▸ Integrante: '+tag(row.id),mentions:[row.id]},{quoted:c.info})
  }
  for(const id of old)delete records[id]
  records[row.id]={category:k,alias};save(d)
- return c.columbina.sendMessage(c.from,{text:'✅ '+tag(row.id)+' agora é '+alias+' 💜\n'+heading(k),mentions:[row.id]},{quoted:c.info})
+ return c.columbina.sendMessage(c.from,{text:heading(c,k)+'\n\n✅ '+(old.length?'Cadastro atualizado':'Cadastro realizado')+'\n▸ Integrante: '+tag(row.id)+'\n▸ Apelido: *'+alias+'*',mentions:[row.id]},{quoted:c.info})
 }
 module.exports={execute,aliasFrom,category}
