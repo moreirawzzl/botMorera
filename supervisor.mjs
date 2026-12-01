@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 const root=fileURLToPath(new URL('./',import.meta.url))
 const exec=promisify(execFile)
 const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}
-let stopping=false,child,busy=false,desired=true,restartRequested=false
+let stopping=false,child,busy=false,desired=true,restartRequested=false,stopPanel
 const git=async(...args)=>(await exec('git',args,{cwd:root,env,timeout:120000,maxBuffer:1024*1024,windowsHide:true})).stdout.trim()
 async function update(){
  if(await git('branch','--show-current')!=='main')throw Error('A branch local precisa ser main.')
@@ -41,16 +41,17 @@ function launch(){
  current.on('error',e=>console.error('Supervisor:',e.message))
  current.on('exit',(code,signal)=>{
   if(child===current)child=undefined;workerState('stopped');
-  if(stopping)return
+  if(stopping){process.exitCode=0;return;}
   if(restartRequested||code===75){restartRequested=false;if(desired)setTimeout(launch,1200);return}
   if(panelEnabled){if(desired)setTimeout(launch,5000);return}
   console.log('Bot encerrado:',code,signal||'')
   process.exitCode=code||0
  })
 }
-for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopping=true;if(child&&!child.killed)child.kill();})
+for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{if(stopping)return;stopping=true;desired=false;stopPanel?.();if(child&&!child.killed)child.kill();setTimeout(()=>{if(child&&!child.killed)child.kill('SIGKILL');process.exit(0)},5000).unref();})
 launch()
-startPanel({getChild:()=>child,apply:(running,restart)=>{
+stopPanel=startPanel({getChild:()=>child,apply:(running,restart)=>{
+ if(stopping)return;
  desired=running;
  if(!running){restartRequested=false;if(child&&!child.killed)child.kill();return;}
  if(restart&&child&&!child.killed){restartRequested=true;child.kill();return;}
