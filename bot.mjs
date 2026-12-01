@@ -10,10 +10,12 @@ import rankinggrupo from './hiyuki/arquivos/js/rankinggrupo.js'
 import { rememberName, rememberContacts, temPermissaoDono, commercialOnly, commercialOnlyIds } from './extras.mjs'
 import agenda from './hiyuki/arquivos/js/agenda.js'
 import * as Baileys from '@whiskeysockets/baileys'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import qrcode from 'qrcode-terminal'
 import { boasVindas, comandoBase, nomeBot, podeUsar, prefixo, applyGroupPolicies, groupBrand, groupCommandAllowed } from './paneleiro.mjs'
 import pino from 'pino'
+import { donosJid, donoJid } from './owner-config.mjs'
+
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -45,9 +47,8 @@ const arquivo = path.join(pastaAuth, 'pedidos-figaudio.json')
 const registro = fs.existsSync(arquivo)
   ? JSON.parse(fs.readFileSync(arquivo, 'utf8'))
   : { desde: Math.floor(Date.now() / 1000), pedidos: {} }
-const donoPrincipal = JSON.parse(fs.readFileSync(new URL('./hiyuki/database/config.json',import.meta.url),'utf8').replace(/^\uFEFF/, '')).NumeroDoDono + '@s.whatsapp.net'
-const controleGrupos = path.join(pastaAuth,'controle-respostas')
-let ativo, papel
+const donoPrincipal=donoJid
+let ativo
 const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
 let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
 try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved)){panelPolicies=new Map(saved.map(g=>[g.jid,g]));applyGroupPolicies(saved);}}catch{}
@@ -84,28 +85,7 @@ process.on('message',async m=>{
    if(ativo===sock)void panelInventory(sock);
  }
 });
-function arquivoControleGrupo(jid) {
-  const id = createHash('sha256').update(jid).digest('hex')
-  return path.join(controleGrupos,id+'.json')
-}
-function sessaoDoGrupo(jid) {
-  if (!jid?.endsWith('@g.us')) return 'moreira'
-  try {
-    const nome = JSON.parse(fs.readFileSync(arquivoControleGrupo(jid),'utf8')).selecionado
-    return ['moreira','andrade','ambos'].includes(nome) ? nome : 'moreira'
-  } catch (e) {
-    if (e.code !== 'ENOENT') console.error('Controle de sessão:',e.message)
-    return 'moreira'
-  }
-}
-const responde = jid => Boolean(papel) && (!jid?.endsWith('@g.us') || sessaoDoGrupo(jid) === 'ambos' || papel === sessaoDoGrupo(jid))
-function selecionar(jid,nome) {
-  fs.mkdirSync(controleGrupos,{recursive:true})
-  const file = arquivoControleGrupo(jid)
-  const tmp = file+'.'+process.pid+'.'+randomUUID()+'.tmp'
-  fs.writeFileSync(tmp,JSON.stringify({selecionado:nome}))
-  fs.renameSync(tmp,file)
-}
+const responde = jid => Boolean(ativo)
 setInterval(() => agenda.entregar(ativo).catch(e => console.log("Agenda:",e.message)), 15000).unref()
 let fila = Promise.resolve()
 let autoPending=0
@@ -223,10 +203,10 @@ async function iniciar() {
       const pedido = registro.pedidos[chave]
       if (!pedido || ativo !== sock || !responde(pedido.jid)) return
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
-      if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donoPrincipal))){registro.pedidos[chave]=null;salvar();return}
+      if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donosJid))){registro.pedidos[chave]=null;salvar();return}
       const k=solicitacao?.key||{},senderIds=new Set((k.fromMe?[sock.user?.id,sock.user?.lid]:pedido.jid?.endsWith('@g.us')?[k.participant,k.participantAlt]:[k.remoteJid,k.remoteJidAlt]).filter(Boolean).map(Baileys.jidNormalizedUser))
       for(const id of [...senderIds]){try{const map=sock.signalRepository?.lidMapping;const alias=id.endsWith('@lid')?await map?.getPNForLID?.(id):await map?.getLIDForPN?.(id);if(alias)senderIds.add(Baileys.jidNormalizedUser(alias));}catch{}}
-      const vigente = () => !commercialOnlyIds(senderIds) && (senderIds.has(donoPrincipal)||k.fromMe||!remoteBlocked(senderIds)) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
+      const vigente = () => !commercialOnlyIds(senderIds) && (donosJid.some(id=>senderIds.has(id))||k.fromMe||!remoteBlocked(senderIds)) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
       if (pedido.video) {
         if (!ffmpegDisponivel) {
           ffmpegDisponivel = await verificarFfmpeg()
@@ -272,13 +252,14 @@ async function iniciar() {
         fs.writeFileSync(seletorSessao + '.tmp', path.basename(pastaSessao))
         fs.renameSync(seletorSessao + '.tmp', seletorSessao)
       }
+      reconnect405=0
       conectadoEm = Math.floor(Date.now() / 1000)
       ativo = sock
       panelConnection='online';panelStatus();void panelInventory(sock);
       const id = Baileys.jidNormalizedUser(sock.user.id)
-      papel = id === donoPrincipal ? 'moreira' : 'andrade'
-      if(cloudAuthEnabled&&papel!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
-      console.log('Sessao:',papel,'| roteamento por grupo ativado')
+      const cloudRole=id===donoPrincipal?'moreira':'andrade'
+      if(cloudAuthEnabled&&cloudRole!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
+      console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
       }
@@ -323,28 +304,9 @@ async function iniciar() {
       const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
-      const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donoPrincipal))
-      const troca = /^\.(andrade|moreira|ambos)$/i.exec(comando)
-      if(restricted&&troca)continue
-      if(troca){
-        if(!aoVivo || historico || recentes.has(jid+'/'+m.key.id))continue
-        recentes.add(jid+'/'+m.key.id)
-        if(recentes.size>4096)recentes.delete(recentes.values().next().value)
-        const ids=m.key.fromMe?[sock.user.id,sock.user.lid]:jid?.endsWith('@g.us')?[m.key.participant,m.key.participantAlt]:[jid,m.key.remoteJidAlt]
-        const sender=ids.filter(Boolean).map(Baileys.jidNormalizedUser).find(x=>x.endsWith('@s.whatsapp.net'))||ids.filter(Boolean).map(Baileys.jidNormalizedUser)[0]||''
-        if(!m.key.fromMe && !(await temPermissaoDono(sender,donoPrincipal,sock,m.key)))continue
-        const nome=troca[1].toLowerCase()
-        if(!jid?.endsWith('@g.us')){
-          if(papel==='moreira')await sock.sendMessage(jid,{text:'Use .andrade, .moreira ou .ambos dentro do grupo que deseja configurar.'},{quoted:m})
-          continue
-        }
-        selecionar(jid,nome)
-        console.log('Sessao selecionada:',nome,'| grupo:',jid,'| local:',papel)
-        if(responde(jid)){
-          reactCommand(m)
-          await sock.sendMessage(jid,{text:nome==='ambos'?'✅ Modo ambos ativado. Sessão '+papel.toUpperCase()+' respondendo neste grupo.':'✅ Sessão '+nome.toUpperCase()+' selecionada neste grupo.'},{quoted:m})
-          for(const [chave,pedido] of Object.entries(registro.pedidos))if(pedido&&pedido.jid===jid)enfileirar(chave)
-        }
+      const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
+      if(/^\.(andrade|moreira|ambos)$/i.test(comando)){
+        if(!restricted&&aoVivo&&!historico)await sock.sendMessage(jid,{text:'O Bot Paneleiro agora usa uma única conta; a troca de sessão por grupo foi desativada.'},{quoted:m})
         continue
       }
       if(!responde(jid))continue
@@ -362,7 +324,7 @@ async function iniciar() {
           autoCooldown.set(jid,Date.now());if(autoCooldown.size>4096)autoCooldown.delete(autoCooldown.keys().next().value);
           autoPending++;
           fila=fila.catch(()=>{}).then(async()=>{
-            if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donoPrincipal)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
+            if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donosJid)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
             await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:async()=>{}});
           }).catch(e=>console.error('Auto Sticker:',e.message)).finally(()=>{autoPending--});
         }

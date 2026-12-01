@@ -2,6 +2,7 @@ import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
 import fs from 'node:fs'
+import { donosJid, donoJid } from './owner-config.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,9 +18,9 @@ const unknownCommandAudioPath = path.join(path.dirname(fileURLToPath(import.meta
 const unknownCommandAudioGroup = process.env.UNKNOWN_COMMAND_AUDIO_GROUP_ID?.trim()
 fs.mkdirSync(jsonDir, { recursive: true })
 const config = () => JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''))
-const { NumeroDoDono, NomeDoBot } = config()
+const { NomeDoBot } = config()
 export const nomeBot = NomeDoBot
-const donoJid = NumeroDoDono + '@s.whatsapp.net'
+
 const manager = new Manager()
 manager.carregarPlugins()
 registerExtras(manager)
@@ -31,7 +32,7 @@ export function groupBrand(jid){const b=groupPolicies.get(jid)?.brand;return b&&
 globalThis.paneleiroCurrency=jid=>groupBrand(jid)?.currency;
 globalThis.paneleiroCustomization=jid=>groupBrand(jid)?.customization;
 const extra=jid=>groupBrand(jid)?.customization||{};
-export async function groupCommandAllowed(sock,info,name){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins')return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donoJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
+export async function groupCommandAllowed(sock,info,name){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins')return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donosJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
 export function prefixo(jid) {
   const custom=groupBrand(jid)?.prefix;if(custom)return custom;
   return manager.ObterPrefixoGrupo(jid) || config().prefix
@@ -49,7 +50,7 @@ async function remetente(sock, key) {
 export async function podeUsar(sock, key) {
   if(await commercialOnly(sock,key))return false;
   const sender = await remetente(sock, key)
-  return (await temPermissaoDono(sender, donoJid, sock, key)) || (global.botLigado !== false && !(await muted(sock,key,sender)))
+  return (await temPermissaoDono(sender, donosJid, sock, key)) || (global.botLigado !== false && !(await muted(sock,key,sender)))
 }
 export async function media(cmd, ctx) {
   const { info, reply, columbina, from } = ctx
@@ -134,10 +135,10 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
-  const isDono = await temPermissaoDono(sender, donoJid, sock, info.key)
+  const isDono = await temPermissaoDono(sender, donosJid, sock, info.key)
   if (!isDono && !(await podeUsar(sock,info.key))) return
   if (plugin.category === 'dono' && !isDono) return reply('Comando exclusivo do dono do bot paneleiro.')
-  if (plugin.category === 'premium' && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
+  if (plugin.category === 'premium' && !isDono && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
   const brand=groupBrand(from);
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
   const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
@@ -168,7 +169,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     return reply(text)
   }
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
-    botNumber:jidNormalizedUser(sock.user.id), donoJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
+    botNumber:jidNormalizedUser(sock.user.id), donoJid, donosJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
   ctx.quotedAuthor = () => quotedAuthor(ctx)
   ctx.resolveName = id => resolveName(ctx,id)

@@ -6,7 +6,7 @@ name: 'rebaixar',
 description: 'Rebaixa um administrador a membro comum',
 category: 'admin',
 aliases: ['demote'],
-async execute({ columbina, from, info, args, reply, reagir, isGroup, isAdm, isBotAdm, isDono, sender, groupMembers, botNumber, donoJid }) {
+async execute({ columbina, from, info, args, reply, reagir, isGroup, isAdm, isBotAdm, isDono, sender, groupMembers, botNumber, donoJid, donosJid }) {
 if (!isGroup) return reply('❌ Este comando só pode ser usado em grupos!')
 if (!isAdm && !isDono) return reply('❌ Apenas administradores podem usar este comando!')
 if (!isBotAdm) return reply('❌ O bot precisa ser administrador para isso!')
@@ -22,12 +22,12 @@ if (!target) return reply('❗ Marque um usuário para rebaixar!')
 
 const targetJid = convertWhatsAppUser(target,'jid')
 const botJid = convertWhatsAppUser(botNumber,'jid')
-const donoJid_normalizado = convertWhatsAppUser(donoJid,'jid')
+const donosJid_normalizados = (donosJid || [donoJid]).map(id => convertWhatsAppUser(id,'jid'))
 const senderJid = convertWhatsAppUser(sender,'jid')
 
 const targetPhone = getPhoneNumberFromId(targetJid,groupMembers)
 const botPhone = getPhoneNumberFromId(botJid,groupMembers)
-const donoPhone = getPhoneNumberFromId(donoJid_normalizado,groupMembers)
+const donosPhones = new Set(donosJid_normalizados.map(id => getPhoneNumberFromId(id,groupMembers)))
 const senderPhone = getPhoneNumberFromId(senderJid,groupMembers)
 
 if (targetPhone === botPhone || targetJid === botJid) {
@@ -36,7 +36,7 @@ await reply('❌ EU NÃO POSSO ME REBAIXAR!')
 return
 }
 
-if (targetPhone === donoPhone || targetJid === donoJid_normalizado) {
+if (donosPhones.has(targetPhone) || donosJid_normalizados.includes(targetJid)) {
 await reagir('❌')
 await reply('❌ NÃO POSSO REBAIXAR MEU DONO!')
 return
