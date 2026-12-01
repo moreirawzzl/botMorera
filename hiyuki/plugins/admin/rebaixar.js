@@ -6,7 +6,7 @@ name: 'rebaixar',
 description: 'Rebaixa um administrador a membro comum',
 category: 'admin',
 aliases: ['demote'],
-async execute({ columbina, from, info, args, reply, reagir, isGroup, isAdm, isBotAdm, isDono, sender, groupMembers, botNumber, donoJid }) {
+async execute({ columbina, from, info, args, reply, reagir, isGroup, isAdm, isBotAdm, isDono, sender, groupMembers, botNumber, donoJid, ownerJids }) {
 if (!isGroup) return reply('❌ Este comando só pode ser usado em grupos!')
 if (!isAdm && !isDono) return reply('❌ Apenas administradores podem usar este comando!')
 if (!isBotAdm) return reply('❌ O bot precisa ser administrador para isso!')
@@ -36,7 +36,7 @@ await reply('❌ EU NÃO POSSO ME REBAIXAR!')
 return
 }
 
-if (targetPhone === donoPhone || targetJid === donoJid_normalizado) {
+if ((ownerJids||[donoJid]).some(id=>{const j=convertWhatsAppUser(id,'jid');const p=getPhoneNumberFromId(j,groupMembers);return targetJid===j||Boolean(p&&targetPhone===p)})) {
 await reagir('❌')
 await reply('❌ NÃO POSSO REBAIXAR MEU DONO!')
 return

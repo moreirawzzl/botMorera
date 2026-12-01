@@ -8,8 +8,8 @@ module.exports={name:'ban',description:'Remove um membro do grupo',aliases:['kic
  const rows=c.groupMembers.map(m=>({id:m.id,aliases:[m.id,m.lid,m.phoneNumber].filter(Boolean).map(x=>x.replace(/:\d+@/,'@')),admin:m.admin}))
  const target=await match(c,rows,id)
  if(!target)return c.reply('Usuário não encontrado no grupo.')
- for(const protectedId of [c.botNumber,c.columbina.user?.lid,c.donoJid]){
-  if(protectedId&&(await match(c,rows,protectedId))?.id===target.id)return c.reply('Não posso remover o bot ou o dono principal.')
+ for(const protectedId of [c.botNumber,c.columbina.user?.lid,...(c.ownerJids||[c.donoJid])]){
+  if(protectedId&&(await match(c,rows,protectedId))?.id===target.id)return c.reply('Não posso remover o bot ou os proprietários.')
  }
  if(!c.isDono&&((await match(c,rows,c.sender))?.id===target.id||target.admin))return c.reply('Não é permitido remover você mesmo ou outro administrador.')
  const name=await c.resolveName(target.id)||'Membro'

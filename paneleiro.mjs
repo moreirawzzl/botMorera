@@ -1,7 +1,8 @@
+import {permanentOwners} from './owner-policy.mjs'
 import {memberCheck,manageMember} from './member-access.mjs'
 import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
-import { registerExtras, muted, temPermissaoDono, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
+import { registerExtras, muted, temPermissaoDono, temPermissaoIntegral, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -139,15 +140,16 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
-  const isDono = await temPermissaoDono(sender, donoJid, sock, info.key)
+  const isFullOwner = await temPermissaoIntegral(sender,donoJid,sock,info.key)
+  const isDono = isFullOwner || await temPermissaoDono(sender, donoJid, sock, info.key)
   if (!isDono && !(await podeUsar(sock,info.key))) return
   if (plugin.category === 'dono' && !isDono) return reply('Comando exclusivo do dono do bot paneleiro.')
-  if (plugin.category === 'premium' && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
+  if (plugin.category === 'premium' && !isFullOwner && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
   const brand=groupBrand(from);
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
   const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
   if(!await groupCommandAllowed(sock,info,resolved))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
-  if(canonical!=='limites'){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
+  if(canonical!=='limites'&&!isFullOwner){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
   if (plugin.category === 'resenha' && !(brand?brand.resenha:manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
@@ -173,7 +175,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     }
     return reply(text)
   }
-  const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
+  const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isFullOwner, ownerJids:permanentOwners(donoJid), isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
   ctx.quotedAuthor = () => quotedAuthor(ctx)

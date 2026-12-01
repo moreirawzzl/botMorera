@@ -1,9 +1,9 @@
 const {wrap}=require('../../arquivos/js/moedaGrupo')
 const {members,match,quotedMentions,tag}=require('../../arquivos/js/resenhaMembros')
 const game=require('../../arquivos/js/auraJogo')
-module.exports={name:'distribuiraura',description:'Dono principal: zera aura da pessoa marcada e divide entre os demais membros.',async execute(c){
+module.exports={name:'distribuiraura',description:'Proprietários: zera aura da pessoa marcada e divide entre os demais membros.',async execute(c){
  c=wrap(c);
- if(c.sender!==c.donoJid)return c.reply('Exclusivo do dono principal.')
+ if(!c.isFullOwner)return c.reply('Exclusivo dos proprietários integrais.')
  if(!c.isGroup)return c.reply('Só em grupos.')
  const marked=await quotedMentions(c)
  if(marked.length!==1)return c.reply('Use '+c.prefix+'distribuiraura @pessoa.')

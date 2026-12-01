@@ -1,3 +1,4 @@
+import {additionalOwner,permanentOwners,isPermanentOwner} from './owner-policy.mjs'
 import fs from 'node:fs'
 import { randomInt, randomUUID } from 'node:crypto'
 import * as baileys from '@whiskeysockets/baileys'
@@ -31,14 +32,16 @@ async function ownerIds(sock, ids) {
   }
   return result
 }
+export async function temPermissaoIntegral(sender,principal,sock,key={}) {
+ const direct=key.fromMe?[sock?.user?.id,sock?.user?.lid]:key.remoteJid?.endsWith('@g.us')?[key.participant,key.participantAlt]:[key.remoteJid,key.remoteJidAlt];
+ return isPermanentOwner(await ownerIds(sock,[sender,...direct]),norm(principal));
+}
 export async function temPermissaoDono(sender, principal, sock, key={}) {
   const principalId=norm(principal)
   if(norm(sender)===principalId)return true
   const direct=key.fromMe?[sock?.user?.id,sock?.user?.lid]:key.remoteJid?.endsWith('@g.us')?[key.participant,key.participantAlt]:[key.remoteJid,key.remoteJidAlt]
   const ids=await ownerIds(sock,[sender,...direct])
-  if(ids.has(principalId))return true
-  // Additional owner explicitly authorized by the principal.
-  if(ids.has('5511985822832@s.whatsapp.net'))return true
+  if(isPermanentOwner(ids,principalId))return true
   const lista=autorizados()
   const match=lista.filter(row=>row.some(id=>ids.has(id)))
   if(!match.length)return false
@@ -47,11 +50,11 @@ export async function temPermissaoDono(sender, principal, sock, key={}) {
   return true
 }
 async function permissaoDono(c) {
-  if (norm(c.sender)!==norm(c.donoJid)) return c.reply('Só o dono principal pode gerenciar estas permissões.')
+  if (!c.isFullOwner) return c.reply('Somente proprietários integrais podem gerenciar estas permissões.')
   const [acao, argumento] = c.args
   if (acao === 'listar') {
     const lista = autorizados()
-    return c.reply(lista.length ? lista.map(ids=>ids.find(id=>id.endsWith('@s.whatsapp.net'))||ids[0]).map(id=>id.split('@')[0]).join('\n') : 'Nenhuma pessoa autorizada.')
+    return c.reply('Proprietários integrais:\n'+permanentOwners(c.donoJid).map(id=>id.split('@')[0]).join('\n')+'\nDelegados:\n'+(lista.map(ids=>ids.find(id=>id.endsWith('@s.whatsapp.net'))||ids[0]).map(id=>id.split('@')[0]).join('\n')||'Nenhum'))
   }
   const mencoes = context(c).mentionedJid || []
   let ids=new Set()
@@ -63,7 +66,7 @@ async function permissaoDono(c) {
     ids=await ownerIds(c.columbina,[(n.length<=11&&!argumento.startsWith('+')?'55':'')+n+'@s.whatsapp.net'])
   }
   if (c.args.length !== 2 || !['add','remover'].includes(acao) || !ids.size) return c.reply('Use '+c.prefix+'perm add @pessoa ou '+c.prefix+'perm remover @pessoa. Também pode informar o número com DDI.')
-  if(ids.has(norm(c.donoJid)))return c.reply('O dono principal já tem acesso permanente.')
+  if(isPermanentOwner(ids,norm(c.donoJid)))return c.reply('Este proprietário já tem acesso integral permanente.')
   const lista=autorizados(),matched=lista.filter(row=>row.some(id=>ids.has(id)))
   const next=lista.filter(row=>!matched.includes(row))
   if(acao==='add')next.push([...new Set([...ids,...matched.flat()])])
@@ -74,16 +77,17 @@ async function permissaoDono(c) {
 const offFile=new URL('./hiyuki/database/commercial-only.json',import.meta.url)
 function readOff(){if(!fs.existsSync(offFile))return [];const d=JSON.parse(fs.readFileSync(offFile,'utf8'));if(!Array.isArray(d)||d.some(r=>!Array.isArray(r)||r.some(i=>typeof i!=='string'||!validOwnerId(i))))throw Error('Lista comercial inválida.');return d;}
 function saveOff(rows){const temp=new URL(offFile.href+'.'+randomUUID()+'.tmp');fs.mkdirSync(new URL('./hiyuki/database/',import.meta.url),{recursive:true});fs.writeFileSync(temp,JSON.stringify(rows,null,2),{mode:0o600});fs.renameSync(temp,offFile);}
-export function commercialOnlyIds(ids){return readOff().some(row=>row.some(i=>ids.has(norm(i))));}
+export function commercialOnlyIds(ids){return !ids.has(additionalOwner)&&readOff().some(row=>row.some(i=>ids.has(norm(i))));}
 export async function commercialOnly(sock,key){
  const rows=readOff();if(!rows.length)return false;
  const direct=key.fromMe?[sock?.user?.id,sock?.user?.lid]:key.remoteJid?.endsWith('@g.us')?[key.participant,key.participantAlt]:[key.remoteJid,key.remoteJidAlt];
  const ids=await ownerIds(sock,direct);
+ if(ids.has(additionalOwner))return false;
  return rows.some(row=>row.some(i=>ids.has(i)));
 }
 async function offCommand(c,action){
  const self=await ownerIds(c.columbina,[c.sender,...(c.info.key.fromMe?[c.columbina.user?.id,c.columbina.user?.lid]:c.isGroup?[c.info.key.participant,c.info.key.participantAlt]:[c.info.key.remoteJid,c.info.key.remoteJidAlt])]);
- if(!self.has(norm(c.donoJid)))return c.reply('Somente o dono principal pode alterar este bloqueio.');
+ if(!isPermanentOwner(self,norm(c.donoJid)))return c.reply('Somente proprietários integrais podem alterar este bloqueio.');
  if(action==='offlist'){const rows=readOff();return c.reply(rows.length?'🔒 Somente atendimento comercial:\n'+rows.map(row=>(row.find(i=>i.endsWith('@s.whatsapp.net'))||row[0]).split('@')[0]).join('\n'):'Nenhuma pessoa em modo comercial.');}
  const ctx=context(c),mentioned=ctx.mentionedJid||[];
  if(mentioned.length>1)return c.reply('Marque apenas uma pessoa.');
@@ -94,8 +98,8 @@ async function offCommand(c,action){
  if(!id)return c.reply('Use '+c.prefix+action+' @pessoa, informe o número ou responda a uma mensagem.');
  const member=c.groupMembers.find(m=>[m.id,m.lid,m.phoneNumber].some(j=>norm(j)===norm(id)));
  const ids=await ownerIds(c.columbina,[id,member?.id,member?.lid,member?.phoneNumber,...(quoted?authors.get(c.from+'/'+ctx.stanzaId)?.aliases||[]:[])]);
- const protectedIds=await ownerIds(c.columbina,[c.donoJid,c.columbina.user?.id,c.columbina.user?.lid]);
- if(!ids.size||[...ids].some(i=>protectedIds.has(i)))return c.reply('Não é possível bloquear o dono principal ou o próprio bot.');
+ const protectedIds=await ownerIds(c.columbina,[...permanentOwners(c.donoJid),c.columbina.user?.id,c.columbina.user?.lid]);
+ if(!ids.size||[...ids].some(i=>protectedIds.has(i)))return c.reply('Não é possível bloquear os proprietários ou o próprio bot.');
  const rows=readOff(),matched=rows.filter(row=>row.some(i=>ids.has(i))),next=rows.filter(row=>!matched.includes(row));
  if(action==='off')next.push([...new Set([...ids,...matched.flat()])]);
  saveOff(next);
@@ -219,9 +223,9 @@ export function registerExtras(manager) {
     }),
     plugin('quote','cmds-aleatorios','Cria imagem de uma mensagem citada',quoteImage,['frase']),
     ...['mute','unmute','mutados'].map(action=>plugin(action,action==='mutados'?'admin':'dono',({mute:'Bloqueia comandos do bot',unmute:'Desbloqueia comandos',mutados:'Lista usuários bloqueados'})[action],async c=>{
-      if(action!=='mutados'&&c.sender!==c.donoJid)return c.reply('Somente o dono principal pode bloquear ou desbloquear usuários.'); if(!admin(c))return c.reply('Comando exclusivo de administradores.'); const global=c.args.includes('global')||!c.isGroup; if(global&&!c.isDono)return c.reply('Só o dono pode bloquear globalmente.'); const scope=global?'global':c.from; const data=read(), entries=data[scope]||{};
+      if(action!=='mutados'&&!c.isFullOwner)return c.reply('Somente proprietários integrais podem bloquear ou desbloquear usuários.'); if(!admin(c))return c.reply('Comando exclusivo de administradores.'); const global=c.args.includes('global')||!c.isGroup; if(global&&!c.isDono)return c.reply('Só o dono pode bloquear globalmente.'); const scope=global?'global':c.from; const data=read(), entries=data[scope]||{};
       if(action==='mutados'){const active=Object.entries(entries).filter(([,v])=>v===0||v>Date.now());return c.reply(active.length?'🔇 Bloqueados ('+scope.replace(c.from,'grupo')+'):\n'+active.map(([id,v])=>id.split('@')[0]+' — '+(v===0?'permanente':new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))).join('\n'):'Nenhum usuário bloqueado.');}
-      const id=await target(c); if(!id)return c.reply('Marque uma pessoa, informe o número ou responda à mensagem.'); if(id===c.donoJid||id===await canonical(c.columbina,c.columbina.user?.id))return c.reply('Não é possível bloquear o dono ou o bot.');
+      const id=await target(c); if(!id)return c.reply('Marque uma pessoa, informe o número ou responda à mensagem.'); if(isPermanentOwner(await ownerIds(c.columbina,[id]),norm(c.donoJid))||id===await canonical(c.columbina,c.columbina.user?.id))return c.reply('Não é possível bloquear o dono ou o bot.');
       if(action==='unmute'){delete entries[id]; data[scope]=entries;save(data);return c.reply('Usuário desbloqueado neste escopo.');}
       const duration=c.args.find(a=>/^\d+[mhd]$/i.test(a)); const invalid=c.args.filter(a=>a!=='global'&&!a.startsWith('@')&&!/^\+?\d{10,15}$/.test(a)&&a!==duration); if(invalid.length)return c.reply('Tempo inválido. Use 10m, 2h ou 7d.'); let expires=0; if(duration){const n=Number(duration.slice(0,-1));const ms=n*({m:60000,h:3600000,d:86400000}[duration.slice(-1).toLowerCase()]); if(!Number.isSafeInteger(ms)||ms<60000||ms>365*86400000)return c.reply('Use um prazo de 1 minuto a 365 dias.'); expires=Date.now()+ms;} entries[id]=expires; data[scope]=entries;save(data);return c.reply('🔇 Usuário bloqueado '+(global?'globalmente':'neste grupo')+' '+(duration?'por '+duration:'até o desbloqueio')+'.');
     }))

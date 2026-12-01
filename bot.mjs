@@ -1,3 +1,4 @@
+import {isPermanentOwner} from './owner-policy.mjs'
 import {memberCheck} from './member-access.mjs'
 import autoSticker from './hiyuki/arquivos/js/autosticker.js'
 import {media as convertMedia} from './paneleiro.mjs'
@@ -227,7 +228,7 @@ async function iniciar() {
       if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donoPrincipal))){registro.pedidos[chave]=null;salvar();return}
       const k=solicitacao?.key||{},senderIds=new Set((k.fromMe?[sock.user?.id,sock.user?.lid]:pedido.jid?.endsWith('@g.us')?[k.participant,k.participantAlt]:[k.remoteJid,k.remoteJidAlt]).filter(Boolean).map(Baileys.jidNormalizedUser))
       for(const id of [...senderIds]){try{const map=sock.signalRepository?.lidMapping;const alias=id.endsWith('@lid')?await map?.getPNForLID?.(id):await map?.getLIDForPN?.(id);if(alias)senderIds.add(Baileys.jidNormalizedUser(alias));}catch{}}
-      const vigente = () => !commercialOnlyIds(senderIds) && (senderIds.has(donoPrincipal)||k.fromMe||!remoteBlocked(senderIds)) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
+      const vigente = () => !commercialOnlyIds(senderIds) && (isPermanentOwner(senderIds,donoPrincipal)||k.fromMe||!remoteBlocked(senderIds)) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
       if (pedido.video) {
         if (!ffmpegDisponivel) {
           ffmpegDisponivel = await verificarFfmpeg()
