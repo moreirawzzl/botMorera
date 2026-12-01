@@ -25,3 +25,5 @@ jobs:
       - run: node --check hiyuki/arquivos/js/api-integrations.js && node --test test/api-integrations.test.mjs
 
       - run: node --check command-suggestions.mjs && node --check hiyuki/plugins/admin/statusgrupo.js && node --test test/command-suggestions.test.mjs test/statusgrupo.test.mjs
+
+      - run: node --check hiyuki/arquivos/js/transporte.js && node --test test/transporte.test.mjs

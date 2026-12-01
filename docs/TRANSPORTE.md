@@ -1,0 +1,8 @@
+# Transporte nacional
+- .onibus 25DP: atalho explícito da linha de Diadema, não inferência de localização.
+- .onibus Cidade/UF | linha | sentido (opcional). O número final é a opção da consulta; repita a mesma pesquisa. Sem cidade, não presumimos capital, exceto atalho documentado.
+- Diadema 25DP: links verificados do Moovit (Piraporinha) e Cittamobi (Diadema). Não copia horários, não afirma localização GPS.
+- Outras linhas de Diadema e Suzano: catálogos públicos Cittamobi verificados. Demais municípios: validação IBGE + busca externa. Existência da linha não confirmada. Sem scraping ou API comercial não autorizada.
+- Capital paulista: SPTrans Olho Vivo com BOT_SPTRANS_TOKEN, retorna opções de sentido, consulta código interno automaticamente. HTTPS somente; documentação oficial menciona HTTP, se TLS não funcionar a integração falha fechada e mostra links, sem expor credencial. GPS não equivale a previsão de chegada.
+- Fontes: https://www.sptrans.com.br/desenvolvedores/api-do-olho-vivo-guia-de-referencia/documentacao-api/ ; https://servicodados.ibge.gov.br/api/docs/localidades ; https://linhas.cittamobi.com.br/linhas/estado/sao-paulo/diadema ; https://linhas.cittamobi.com.br/linhas/estado/sao-paulo/suzano ; https://moovitapp.com/index/pt-br/transporte_p%C3%BAblico-line-25dp-Sao_Paulo-242-853639-183547-1 ; https://linhas.cittamobi.com.br/linha/transporte_publico-Diadema-Suzantur-Diadema-25DP-Terminal-Diadema-6ba511cebe2f
+- Próxima etapa: feeds GTFS/GTFS-RT licenciados por município ou parceria autorizada. Sem prometer dados nacionais em tempo real. Testes simulados, validar WhatsApp e SPTrans real.

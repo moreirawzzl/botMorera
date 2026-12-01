@@ -10,8 +10,8 @@ const enc=encodeURIComponent
 function need(v,msg){if(!v)throw new ApiError(msg);return v}
 function input(q,max=100){q=String(q||'').trim();if(!q||q.length>max)throw new ApiError('Informe uma consulta de até '+max+' caracteres.');return q}
 const digits=q=>String(q||'').replace(/\D/g,'')
-const origins={brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br'}
-const budget={football:9,github:25,sptrans:15,food:30,books:20,tv:18,brasil:30,games:12,wiki:20,npm:20,vercel:15}
+const origins={brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br',ibge:'https://servicodados.ibge.gov.br'}
+const budget={football:9,github:25,sptrans:15,ibge:12,food:30,books:20,tv:18,brasil:30,games:12,wiki:20,npm:20,vercel:15}
 function metric(provider){if(!stats.has(provider))stats.set(provider,{calls:0,ok:0,errors:0,hits:0,last:null});return stats.get(provider)}
 async function bounded(res){
  const reader=res.body?.getReader();if(!reader)return ''
@@ -60,19 +60,8 @@ async function gameList(platform){
  const d=await call('games','/api/giveaways?type=game'+(platform?'&platform='+platform:''),{ttl:600000})
  return lines(d,g=>safeText(g.title,90)+'\n'+safeText(g.platforms,80)+' · Até: '+safeText(g.end_date,30)+'\n'+(String(g.open_giveaway_url||'').startsWith('https://www.gamerpower.com/')?g.open_giveaway_url:'https://www.gamerpower.com/'),6)
 }
-async function bus(q){
- const token=need(process.env.BOT_SPTRANS_TOKEN,'SPTrans ainda não configurada pelo dono do bot.')
- const login=await call('sptrans','/v2.1/Login/Autenticar?token='+enc(token),{method:'POST',ttl:0,key:'login',raw:true})
- if(login.data!==true)throw new ApiError('SPTrans não autorizou a consulta.')
- const cookie=login.cookie.map(v=>v.split(';')[0]).join('; ')
- if(!cookie)throw new ApiError('Sessão SPTrans indisponível.')
- const headers={Cookie:cookie}
- const matches=await call('sptrans','/v2.1/Linha/Buscar?termosBusca='+enc(input(q,50)),{headers,ttl:300000})
- if(!Array.isArray(matches)||!matches.length)return 'Linha não encontrada.'
- const l=matches[0],code=l.cl;if(!Number.isInteger(code))throw new ApiError('Código de linha inválido.')
- const p=await call('sptrans','/v2.1/Posicao/Linha?codigoLinha='+code,{headers,ttl:30000})
- return safeText(l.lt)+'-'+safeText(l.tl)+' · '+safeText(l.tp)+' → '+safeText(l.ts)+'\nHorário da API: '+safeText(p.hr)+'\n'+lines(p.vs,v=>'Ônibus '+safeText(v.p)+' · '+(v.a?'Acessível':'')+'\n'+(Number.isFinite(v.py)&&Number.isFinite(v.px)?'https://maps.google.com/?q='+v.py+','+v.px:'Localização indisponível'),5)
-}
+async function bus(q){return require('./transporte').query(q,{call})}
+
 const specs={
  cnpj:['🏢 CNPJ','BrasilAPI',async q=>{const id=digits(q);if(id.length!==14)throw new ApiError('Informe um CNPJ de 14 dígitos.');const d=await brasil('/cnpj/v1/'+id);return [safeText(d.razao_social),safeText(d.nome_fantasia),safeText(d.descricao_situacao_cadastral),safeText(d.cnae_fiscal_descricao),safeText(d.municipio)+' / '+safeText(d.uf)].filter(Boolean).join('\n')}],
  fipe:['🚘 Tabela FIPE','BrasilAPI / FIPE',async q=>{q=input(q);if(!/^\d{6}-\d$/.test(q))throw new ApiError('Use .fipe 001004-9 (código FIPE).');const d=await brasil('/fipe/preco/v1/'+enc(q),86400000);return lines(d,v=>safeText(v.marca)+' '+safeText(v.modelo,100)+' · '+v.anoModelo+'\n'+safeText(v.valor)+' · '+safeText(v.mesReferencia),6)}],
@@ -81,7 +70,7 @@ const specs={
  selic:['📈 Selic','BrasilAPI',async()=>{const d=await brasil('/taxas/v1/SELIC',3600000);return 'Taxa informada: '+d.valor+'% ao ano.'}],
  isbn:['📚 ISBN','BrasilAPI',async q=>{const id=String(q||'').replace(/[-\s]/g,'').toUpperCase();if(!/^(?:\d{9}[\dX]|\d{13})$/.test(id))throw new ApiError('Informe ISBN-10 ou ISBN-13.');const d=await brasil('/isbn/v1/'+id);return [safeText(d.title),safeText(d.subtitle),Array.isArray(d.authors)?d.authors.map(x=>safeText(x)).join(', '):'',safeText(d.publisher),d.year?'Ano: '+d.year:''].filter(Boolean).join('\n')}],
  produto:['🛒 Código de barras','Open Food Facts (ODbL)',async q=>{const id=digits(q);if(!/^\d{8,14}$/.test(id))throw new ApiError('Informe um código de barras de 8 a 14 dígitos.');const d=await call('food','/api/v2/product/'+id+'.json?fields=product_name,brands,quantity,code',{ttl:86400000});if(d.status!==1||!d.product)throw new ApiError('Produto não encontrado.');return [safeText(d.product.product_name)||'Sem nome',safeText(d.product.brands),safeText(d.product.quantity),'Código: '+id,'https://world.openfoodfacts.org/product/'+id].filter(Boolean).join('\n')}],
- onibus:['🚌 Ônibus SP','SPTrans / Olho Vivo',bus],
+ onibus:['🚌 Transporte público','',bus],
  livro:['📖 Livros','Open Library',async q=>{const d=await call('books','/search.json?q='+enc(input(q))+'&limit=5&fields=key,title,author_name,first_publish_year',{ttl:3600000});return lines(d.docs,x=>safeText(x.title,100)+' — '+safeText(x.author_name?.join(', '),100)+' ('+(x.first_publish_year||'—')+')\n'+(/^\/works\/OL\d+W$/.test(x.key)?'https://openlibrary.org'+x.key:''),5)}],
  brasileirao:['⚽ Brasileirão Série A','football-data.org',async()=>{const d=await football('/competitions/BSA/standings',300000);const table=d.standings?.find(s=>s.type==='TOTAL')?.table;return lines(table,x=>x.position+'. '+safeText(x.team?.shortName||x.team?.name,45)+' — '+x.points+' pts · '+x.playedGames+' J',20)}],
  jogoshoje:['⚽ Jogos de hoje — Série A','football-data.org',q=>footballMatches(q)],
@@ -104,6 +93,6 @@ const specs={
  servidor:['🖥️ Servidor','Processo atual',async()=>{const mem=process.memoryUsage();return 'Uptime: '+Math.floor(process.uptime()/60)+' min\nMemória RSS: '+Math.round(mem.rss/1048576)+' MB\nNode: '+process.version+'\nBanco compartilhado: '+(process.env.BOT_SHARED_DB==='1'?'configurado':'não configurado')+'\nUse .deploy e .statusapi para consultar serviços externos.'}]
 }
 const ownerOnly=new Set(['commits','deploy','ci','statusapi','apistats','servidor'])
-const descriptions={cnpj:'Consulta dados públicos de empresas. Ex.: .cnpj 00000000000191',fipe:'Consulta preço pelo código FIPE. Ex.: .fipe 001004-9',feriados:'Lista feriados nacionais; ano opcional.',banco:'Consulta banco por código ou nome.',selic:'Consulta taxa Selic.',isbn:'Consulta livro por ISBN.',produto:'Consulta produto pelo código de barras.',onibus:'Consulta veículos de uma linha SPTrans.',livro:'Busca livros e autores.',brasileirao:'Classificação da Série A.',jogoshoje:'Jogos de hoje da Série A.',placar:'Resultados concluídos de hoje da Série A.',artilheiros:'Artilharia da Série A.',serie:'Busca informações de séries.',episodio:'Consulta próximo episódio anunciado.',jogosgratis:'Ofertas de jogos gratuitos.',steamgratis:'Ofertas gratuitas da Steam.',epicgratis:'Ofertas gratuitas da Epic.',wiki:'Pesquisa na Wikipédia.',github:'Consulta perfil público do GitHub.',repo:'Consulta repositório público dono/repositorio.',commits:'Últimos commits: bot, site ou adega.',deploy:'Status de publicação: site ou adega.',ci:'Resultados dos testes: bot, site ou adega.',statusapi:'Testa serviços externos configurados.',npm:'Consulta pacote npm.',apistats:'Contadores de consumo das APIs.',servidor:'Uptime e memória do bot.'}
+const descriptions={cnpj:'Consulta dados públicos de empresas. Ex.: .cnpj 00000000000191',fipe:'Consulta preço pelo código FIPE. Ex.: .fipe 001004-9',feriados:'Lista feriados nacionais; ano opcional.',banco:'Consulta banco por código ou nome.',selic:'Consulta taxa Selic.',isbn:'Consulta livro por ISBN.',produto:'Consulta produto pelo código de barras.',onibus:'Consulta ônibus por cidade/UF e linha. Ex.: .onibus Diadema/SP | 25DP',livro:'Busca livros e autores.',brasileirao:'Classificação da Série A.',jogoshoje:'Jogos de hoje da Série A.',placar:'Resultados concluídos de hoje da Série A.',artilheiros:'Artilharia da Série A.',serie:'Busca informações de séries.',episodio:'Consulta próximo episódio anunciado.',jogosgratis:'Ofertas de jogos gratuitos.',steamgratis:'Ofertas gratuitas da Steam.',epicgratis:'Ofertas gratuitas da Epic.',wiki:'Pesquisa na Wikipédia.',github:'Consulta perfil público do GitHub.',repo:'Consulta repositório público dono/repositorio.',commits:'Últimos commits: bot, site ou adega.',deploy:'Status de publicação: site ou adega.',ci:'Resultados dos testes: bot, site ou adega.',statusapi:'Testa serviços externos configurados.',npm:'Consulta pacote npm.',apistats:'Contadores de consumo das APIs.',servidor:'Uptime e memória do bot.'}
 function plugin(name){return {name,description:descriptions[name],async execute(c){if(ownerOnly.has(name)&&!c.isDono)return c.reply('Comando exclusivo do dono do BOT PANELEIRO.');const [label,source,fn]=specs[name];try{return await c.reply(render(c,label,await fn(String(c.q||'').trim()),source))}catch(e){return c.reply(render(c,label,e instanceof ApiError?e.message:'Consulta indisponível. Tente novamente.'))}}}}
 module.exports={plugin,call,render,safeText,project,specs,ownerOnly}

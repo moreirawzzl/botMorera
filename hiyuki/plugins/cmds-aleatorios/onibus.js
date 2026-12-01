@@ -1,1 +1,2 @@
-module.exports=require('../../arquivos/js/api-integrations').plugin('onibus')
+const api=require('../../arquivos/js/api-integrations'),transporte=require('../../arquivos/js/transporte')
+module.exports={name:'onibus',aliases:['ônibus','linhas','itinerario'],description:'Pesquisa ônibus no Brasil. Ex.: .onibus Diadema/SP | 25DP',async execute(c){try{return c.reply(api.render(c,'🚌 Transporte público',await transporte.query(c.rawArgs||c.q,{call:api.call,prefix:c.prefix})))}catch{return c.reply(api.render(c,'🚌 Transporte público','Consulta indisponível. Tente novamente.'))}}}
