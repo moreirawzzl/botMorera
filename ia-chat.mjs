@@ -11,7 +11,7 @@ const groupOk=g=>typeof g==='string'&&g.endsWith('@g.us');
 function readSettings(file){try{const d=JSON.parse(fs.readFileSync(file,'utf8'));if(!d||typeof d!=='object'||!Array.isArray(d.groups))throw Error('invalid');return {groups:d.groups.filter(groupOk),day:typeof d.day==='string'?d.day:'',used:Number.isSafeInteger(d.used)&&d.used>=0?d.used:0};}catch(e){if(e.code!=='ENOENT')console.error('IA: configuração ilegível; iniciando desativada.');return {groups:[],day:'',used:0};}}
 function saveSettings(file,d){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(d),{mode:0o600});fs.renameSync(file+'.tmp',file);}
 export function quoteId(info){return info?.message?.extendedTextMessage?.contextInfo?.stanzaId||info?.message?.imageMessage?.contextInfo?.stanzaId||info?.message?.videoMessage?.contextInfo?.stanzaId||null;}
-export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.now,key=()=>process.env.OPENAI_API_KEY||'',model=()=>process.env.OPENAI_MODEL||'gpt-5.4-mini',limit=()=>process.env.BOT_IA_DAILY_LIMIT||'100'}={}){
+export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.now,model=()=>process.env.OLLAMA_MODEL||'qwen2.5:0.5b',limit=()=>process.env.BOT_IA_DAILY_LIMIT||'100'}={}){
  const settings=readSettings(file), replies=new Map(),cooldown=new Map(), generations=new Map();
  let pending=0;
  const maxDaily=()=>{const n=Number(limit());return Number.isSafeInteger(n)&&n>=1&&n<=10000?n:100;};
@@ -26,14 +26,13 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  async function send(c,text,history,epoch){if(!enabled(c.from)||generation(c.from)!==epoch)return;const result=await c.reply(text);remember(c.from,result,history);}
  async function ask(c,text,quoted){
  if(!groupOk(c.from)||!enabled(c.from))return c.reply('IA desligada neste grupo. Um administrador pode ativar com '+c.prefix+'ia on.');
- if(!key().trim())return c.reply('A IA ainda não está conectada à API da OpenAI. Peça ao responsável para configurar a chave.');
  const user=clean(text);if(!user)return c.reply('Digite sua pergunta ou responda à minha mensagem.');
  const previous=lookup(c.from,quoted),epoch=generation(c.from);
  if(c.iaContinuation&&!previous)return;
  const person=c.from+'/'+String(c.sender||c.info?.key?.participant||'');
  prune();
  if(cooldown.has(person)&&now()-cooldown.get(person)<3000)return c.reply('Aguarde alguns segundos para continuar a conversa.');
- if(pending>=2)return c.reply('Estou respondendo outras conversas agora. Tente novamente em alguns segundos.');
+ if(pending>=1)return c.reply('Estou respondendo outras conversas agora. Tente novamente em alguns segundos.');
  const date=day(now()),used=settings.day===date?settings.used:0;
  if(used>=maxDaily())return c.reply('O limite diário de respostas da IA foi atingido. Volte amanhã.');
  const next={...settings,day:date,used:used+1};
@@ -41,13 +40,13 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  cooldown.set(person,now());pending++;
  try{
  const history=[...(previous?.history||[]),{role:'user',content:user}].slice(-MAX_HISTORY);
- const response=await request('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',headers:{authorization:'Bearer '+key().trim(),'content-type':'application/json'},signal:AbortSignal.timeout(35000),body:JSON.stringify({model:model(),instructions:system,input:history,store:false,max_output_tokens:600,reasoning:{effort:'low'}})});
- if(!response.ok){const status=response.status;console.error('IA: OpenAI HTTP '+status);if(!enabled(c.from)||generation(c.from)!==epoch)return;return c.reply(status===401||status===403?'A conexão da IA precisa ser configurada pelo responsável.':status===429?'A IA atingiu o limite do provedor ou está sem créditos. Tente mais tarde.':'A IA está temporariamente indisponível. Tente novamente.');}
+ const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system},...history],stream:false,keep_alive:'1m',options:{num_ctx:2048,num_predict:160,num_thread:2,temperature:0.65}})});
+ if(!response.ok){const status=response.status;console.error('IA: Ollama HTTP '+status);if(!enabled(c.from)||generation(c.from)!==epoch)return;return c.reply(status===404?'Modelo local não encontrado. O responsável deve baixar '+model()+' no Ollama.':'A IA local está temporariamente indisponível. Tente novamente.');}
  const data=await response.json();
- const answer=String(data.output?.flatMap(item=>item.type==='message'?(item.content||[]):[]).filter(x=>x.type==='output_text').map(x=>x.text).join('\n')||'').trim().slice(0,3500);
+ const answer=String(data.message?.content||'').trim().slice(0,3500);
  if(!answer){if(enabled(c.from)&&generation(c.from)===epoch)return c.reply('Não consegui formular uma resposta. Tente perguntar de outro jeito.');return;}
  await send(c,answer,[...history,{role:'assistant',content:answer}],epoch);
- }catch(e){console.error('IA: falha de comunicação',e.name);if(enabled(c.from)&&generation(c.from)===epoch)return c.reply('Não consegui conectar à IA agora. Tente novamente.');}
+ }catch(e){console.error('IA: falha de comunicação',e.name);if(enabled(c.from)&&generation(c.from)===epoch)return c.reply('Não consegui conectar ao Ollama local. Confira se está aberto no computador do bot.');}
  finally{pending--;}
  }
  async function execute(c){
@@ -60,12 +59,12 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  if(!admin)return c.reply('Somente administradores podem alterar a IA do grupo.');
  if(op==='limpar'){clear(c.from);return c.reply('Memória das conversas da IA apagada neste grupo.');}
  const on=op==='on'||op==='ligar';
- if(on&&!key().trim())return c.reply('A IA não pode ser ativada: configure OPENAI_API_KEY na hospedagem.');
+ if(on){try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP');const j=await r.json();if(!j.models?.some(m=>m.name===model()||m.model===model()))return c.reply('Baixe o modelo com: ollama pull '+model());}catch{return c.reply('Abra o Ollama no mesmo computador do bot antes de ativar a IA.');}}
  try{configure(c.from,on);}catch(e){return c.reply('Não consegui salvar a configuração da IA.');}
  if(!on)return c.reply('🔴 IA desativada neste grupo.');
- return send(c,'🟢 IA do Paneleiro ativada! Responda a esta mensagem para conversar comigo ou envie '+c.prefix+'ia sua pergunta. Só recebo as mensagens direcionadas a mim; o texto e o contexto recente serão enviados à OpenAI.',[],generation(c.from));
+ return send(c,'🟢 IA do Paneleiro ativada! Responda a esta mensagem para conversar comigo ou envie '+c.prefix+'ia sua pergunta. Só leio mensagens direcionadas a mim. As respostas são geradas localmente pelo Ollama, sem API paga.',[],generation(c.from));
  }
- if(op==='status')return c.reply('IA '+(enabled(c.from)?'ativada':'desativada')+' neste grupo. API: '+(key().trim()?'chave configurada (conexão ainda não verificada)':'sem chave')+'. Limite diário geral: '+maxDaily()+' solicitações.');
+ if(op==='status'){let status='indisponível';try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(r.ok){const j=await r.json();status=j.models?.some(m=>m.name===model()||m.model===model())?'conectado; modelo disponível':'conectado; modelo ausente';}}catch{}return c.reply('IA '+(enabled(c.from)?'ativada':'desativada')+' neste grupo. Ollama: '+status+'. Modelo: '+model()+'. Limite diário geral: '+maxDaily()+' solicitações.');}
  if(!enabled(c.from))return c.reply('IA desligada. Peça a um administrador para enviar '+c.prefix+'ia on.');
  if(!q)return send(c,'E aí! 😄 Sobre o que vamos conversar? Responda a esta mensagem.',[],generation(c.from));
  return ask(c,q,quoteId(c.info));
