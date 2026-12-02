@@ -7,10 +7,11 @@ const root=fileURLToPath(new URL('./',import.meta.url))
 const exec=promisify(execFile)
 const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}
 let stopping=false,child,busy=false,desired=true,restartRequested=false,stopPanel
-const git=async(...args)=>(await exec('git',args,{cwd:root,env,timeout:120000,maxBuffer:1024*1024,windowsHide:true})).stdout.trim()
+const gitRaw=async(...args)=>(await exec('git',args,{cwd:root,env,timeout:120000,maxBuffer:1024*1024,windowsHide:true})).stdout
+const git=async(...args)=>(await gitRaw(...args)).trim()
 async function update(){
  if(await git('branch','--show-current')!=='main')throw Error('A branch local precisa ser main.')
- const dirty=(await git('status','--porcelain','--untracked-files=no')).split('\n').filter(Boolean);
+ const dirty=(await gitRaw('status','--porcelain','--untracked-files=no')).split(/\r?\n/).filter(Boolean);
  if(dirty.some(line=>line.slice(3)!=='hiyuki/database/config.json'||line.slice(0,3)!==' M '))throw Error('Existem alterações locais rastreadas. Atualização cancelada para preservar seus arquivos.');
  // A configuração do cliente pode diferir; o merge do Git recusa sobrescrevê-la se houver conflito.
  await git('fetch','origin','main')
