@@ -159,7 +159,28 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
   const isFullOwner = (await Promise.all(donosJid.map(id=>temPermissaoIntegral(sender,id,sock,info.key)))).some(Boolean);
-  const isDono = isFullOwner || await temPermissaoDono(sender, donosJid, sock, info.key)
+  let isDono = isFullOwner || await temPermissaoDono(sender, donosJid, sock, info.key)
+  if (!isDono && plugin.category === 'dono' && from.endsWith('@g.us')) {
+    const normalizeOwnerId = value => {
+      const raw = String(value || '')
+      if (raw.includes('@')) return jidNormalizedUser(raw)
+      let number = raw.replace(/\D/g, '')
+      if (number.length === 10 || number.length === 11) number = '55' + number
+      return number ? number + '@s.whatsapp.net' : ''
+    }
+    let matchedGroupMember = false
+    try {
+      const aliases = new Set([sender, info.key.participant, info.key.participantAlt].filter(Boolean).map(normalizeOwnerId))
+      const metadata = await sock.groupMetadata(from)
+      const member = metadata.participants.find(person => [person.id, person.lid, person.phoneNumber].filter(Boolean).some(id => aliases.has(normalizeOwnerId(id))))
+      if (member) {
+        matchedGroupMember = true
+        const memberIds = [member.id, member.lid, member.phoneNumber].filter(Boolean).map(normalizeOwnerId)
+        isDono = donosJid.some(ownerId => memberIds.includes(ownerId))
+      }
+    } catch {}
+    if (!isDono && process.env.BOT_DEBUG_MESSAGES === '1') console.log('[Recepção] dono não reconhecido; remetente identificado como', sender.endsWith('@lid') ? 'LID' : 'JID telefônico', '| participante encontrado no grupo:', matchedGroupMember)
+  }
   if (!isDono && !(await podeUsar(sock,info.key))) {if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[Recepção] acesso negado: bot desligado ou usuário bloqueado');return;}
   if (plugin.category === 'dono' && !isDono) return reply('Comando exclusivo do dono do bot paneleiro.')
   if (plugin.category === 'premium' && !isDono && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
