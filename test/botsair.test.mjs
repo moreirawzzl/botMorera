@@ -23,3 +23,8 @@ test('inventory errors never imply success and do not trigger blind retries',asy
  let calls=0;const result=await cmd.leaveVerified({groupLeave:async()=>{calls++},groupFetchAllParticipating:async()=>{throw Error('offline')}},jid,pause);
  assert.equal(result.ok,false);assert.equal(calls,1)
 });
+
+test('rate limit stops exit verification retries',async()=>{
+ let leaves=0,checks=0;const result=await cmd.leaveVerified({groupLeave:async()=>{leaves++},paneleiroInventory:async()=>{checks++;throw Object.assign(Error('rate-overlimit'),{code:'INVENTORY_COOLDOWN'})}},jid,pause);
+ assert.equal(result.ok,false);assert.equal(leaves,1);assert.equal(checks,1)
+});

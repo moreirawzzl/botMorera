@@ -1,3 +1,4 @@
+import {createInventoryGate} from './panel-inventory.mjs'
 import {isLiveMessage,suppressSignalKeyLogs} from './message-ingress.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
@@ -43,7 +44,8 @@ const pastaAuth = fileURLToPath(new URL('./auth/', import.meta.url))
 fs.mkdirSync(pastaAuth, { recursive: true })
 const seletorSessao = path.join(pastaAuth, 'sessao-ativa.txt')
 const nomeSalvo = fs.existsSync(seletorSessao) ? fs.readFileSync(seletorSessao, 'utf8').trim() : ''
-const novoPareamento = process.argv.includes('--parear')
+const pedidoPareamento = path.join(pastaAuth, 'parear.txt')
+const novoPareamento = process.argv.includes('--parear') || fs.existsSync(pedidoPareamento)
 const pastaSessao = novoPareamento
   ? fs.mkdtempSync(path.join(pastaAuth, 'aparelho-'))
   : /^aparelho-[a-z0-9]+$/i.test(nomeSalvo) ? path.join(pastaAuth, nomeSalvo) : pastaAuth
@@ -60,7 +62,12 @@ const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused
 process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies)){panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));applyGroupPolicies(m.policies);panelSend({type:'panel-policy-applied',revisions:m.policies.filter(g=>Number.isSafeInteger(g.settingsRevision)).map(g=>({jid:g.jid,revision:g.settingsRevision}))});}}});
 const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,instance:papel,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
 setInterval(panelStatus,15000).unref();
-const panelInventory=async sock=>{try{const groups=await sock.groupFetchAllParticipating();panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}catch(e){console.error('Inventário do painel:',e.message);}};
+const inventoryGate=createInventoryGate();
+const panelEnabled=Boolean(process.connected&&process.env.BOT_PANEL_URL&&/^[a-f0-9]{64}$/i.test(process.env.BOT_BRIDGE_SECRET||''));
+const reportInventory=(sock,groups)=>{if(ativo===sock)panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});};
+const manualInventory=async sock=>{const groups=await inventoryGate.fetch(sock,{manual:true});reportInventory(sock,groups);return groups;};
+const panelInventory=async sock=>{try{reportInventory(sock,await inventoryGate.fetch(sock));}catch{/* gate logs real errors once and suppresses cooldown attempts */}};
+setInterval(()=>{if(panelEnabled&&ativo)void panelInventory(ativo);},30000).unref();
 const panelHeavy=cmd=>/^(figaudio|fig|sticker|figfrase|play|mp4|tomp3|removerfundo|ocr|pdf|zip|togif|toimg|transcrever|traduziraudio|resumiraudio)$/.test(cmd);
 const panelNotice=new Map();
 const leaveBusy=new Set(),leaveDone=new Map();
@@ -75,7 +82,7 @@ process.on('message',async m=>{
  try{
    // Não condicionar a saída ao inventário, que pode estar incompleto ou desatualizado.
    await sock.groupLeave(m.jid);
-   const groups=await sock.groupFetchAllParticipating();
+   const groups=await manualInventory(sock);
    if(!Object.hasOwn(groups,m.jid)){status='success';detail='Saída confirmada pelo WhatsApp';}
    else detail='WhatsApp ainda lista o grupo após a solicitação';
  }catch(e){
@@ -86,7 +93,7 @@ process.on('message',async m=>{
    leaveBusy.delete(m.id);
    if(status!=='retry'){leaveDone.set(m.id,{status,detail});if(leaveDone.size>500)leaveDone.delete(leaveDone.keys().next().value);}
    console.log('[Painel] Saída:',m.jid,status,detail);report(status,detail);
-   if(ativo===sock)void panelInventory(sock);
+   // The regular inventory scheduler will refresh after cooldown.
  }
 });
 const responde = jid => Boolean(ativo)
@@ -195,7 +202,7 @@ async function processarVideo(sock, m, jid, vigente, solicitacao) {
   }
 }
 
-let reconnect405=0,waWebVersion,waWebVersionAt=0,waWebVersionPending
+let reconnect405=0,reconnectFailures=0,reconnectTimer,waWebVersion,waWebVersionAt=0,waWebVersionPending
 async function latestWaWebVersion(force=false){
  if(force)waWebVersionAt=0
  if(waWebVersion&&Date.now()-waWebVersionAt<30*60*1000)return waWebVersion
@@ -213,11 +220,16 @@ async function latestWaWebVersion(force=false){
  try{return await waWebVersionPending}finally{waWebVersionPending=undefined}
 }
 let cloudState;
+function scheduleReconnect(delay){
+ if(reconnectTimer)return
+ reconnectTimer=setTimeout(()=>{reconnectTimer=undefined;if(!ativo)iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)})},delay)
+}
 async function iniciar() {
   const { state, saveCreds } = cloudAuthEnabled ? (cloudState ||= await cloudAuth(Baileys)) : await useMultiFileAuthState(pastaSessao)
   const version=await latestWaWebVersion()
   const sock = makeWASocket({ auth: state, logger, ...(version?{version}:{}) })
-  let conectadoEm
+  let conectadoEm,closed=false,openedAt=0
+  sock.paneleiroInventory=()=>manualInventory(sock)
   const sendOriginal = sock.sendMessage.bind(sock)
   const relayOriginal = sock.relayMessage.bind(sock)
   // Keep both connections alive, but allow replies only from the session assigned to each group.
@@ -279,15 +291,17 @@ async function iniciar() {
       if (novoPareamento && !cloudAuthEnabled) {
         fs.writeFileSync(seletorSessao + '.tmp', path.basename(pastaSessao))
         fs.renameSync(seletorSessao + '.tmp', seletorSessao)
+        fs.rmSync(pedidoPareamento,{force:true})
       }
       reconnect405=0
+      openedAt=Date.now()
       conectadoEm = Math.floor(Date.now() / 1000)
       ativo = sock
       const id = Baileys.jidNormalizedUser(sock.user.id)
       const cloudRole=id===donoPrincipal?'moreira':'andrade'
       papel=cloudRole;
       if(cloudAuthEnabled&&cloudRole!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
-      panelConnection='online';panelStatus();void panelInventory(sock);
+      panelConnection='online';panelStatus();
       console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
@@ -295,6 +309,9 @@ async function iniciar() {
       console.log(nomeBot + ' conectado. Use ' + prefixo('') + 'menu ou '+prefixo('')+'figaudio. Comandos disponíveis em grupos.')
     }
     if (connection === 'close') {
+      if(closed)return
+      closed=true
+      if(openedAt&&Date.now()-openedAt>=10*60*1000)reconnectFailures=0
       if (ativo === sock){ativo=undefined;panelConnection='offline';panelStatus();}
       const code = lastDisconnect?.error?.output?.statusCode
       console.log('Conexao encerrada. Codigo:', code ?? 'desconhecido')
@@ -307,9 +324,13 @@ async function iniciar() {
           if(reconnect405===0){
             reconnect405=1;waWebVersionAt=0
             console.log('Falha 405 no handshake. Vou atualizar a versão do WhatsApp Web e tentar mais uma vez.')
-            setTimeout(()=>iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)}),5000)
+            scheduleReconnect(5000)
           }else console.error('O WhatsApp repetiu o erro 405. Parei as tentativas para evitar o loop; reinicie o bot para tentar de novo.')
-        }else setTimeout(()=>iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)}),3000)
+        }else {
+          const delay=Math.min(5*60*1000,15000*2**Math.min(reconnectFailures++,5))
+          console.log('Reconexão em '+Math.round(delay/1000)+' segundos.')
+          scheduleReconnect(delay)
+        }
       }
     }
   })
@@ -326,7 +347,6 @@ async function iniciar() {
     if (reacted.size > 4096) reacted.delete(reacted.values().next().value)
     void Promise.resolve().then(() => sock.sendMessage(jid, { react: { text: '⚡', key: m.key } })).catch(() => {})
   }
-  const inventoryTimer=setInterval(()=>{if(ativo===sock)void panelInventory(sock);else if(ativo&&ativo!==sock)clearInterval(inventoryTimer);},60000);inventoryTimer.unref();
   async function receber(messages, historico, eventType) {
     debugMessage('lote recebido',`quantidade=${messages.length} tipo=${eventType} historico=${historico}`);
     for (const m of messages) {

@@ -9,11 +9,11 @@ async function leaveVerified(sock,jid,pause=wait){
   for(const delay of [0,1200,2500]){
    if(delay)await pause(delay)
    try{
-    const groups=await sock.groupFetchAllParticipating()
+    const groups=await (sock.paneleiroInventory?sock.paneleiroInventory():sock.groupFetchAllParticipating())
     if(!groups||typeof groups!=='object'||Array.isArray(groups))throw Error('Inventário inválido')
     present=Object.hasOwn(groups,jid)
     if(!present)return {ok:true}
-   }catch(e){lastError=e;present=undefined}
+   }catch(e){lastError=e;present=undefined;if(e?.code==='INVENTORY_COOLDOWN'||/rate.overlimit|rate.limit|429/i.test(String(e?.message||'')+' '+String(e?.output?.statusCode||'')))return {ok:false,error:e.code||e.message}}
   }
   if(present!==true)break
  }
