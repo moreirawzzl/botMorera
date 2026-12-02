@@ -10,7 +10,9 @@ let stopping=false,child,busy=false,desired=true,restartRequested=false,stopPane
 const git=async(...args)=>(await exec('git',args,{cwd:root,env,timeout:120000,maxBuffer:1024*1024,windowsHide:true})).stdout.trim()
 async function update(){
  if(await git('branch','--show-current')!=='main')throw Error('A branch local precisa ser main.')
- if(await git('status','--porcelain','--untracked-files=no'))throw Error('Existem alterações locais rastreadas. Atualização cancelada para preservar seus arquivos.')
+ const dirty=(await git('status','--porcelain','--untracked-files=no')).split('\n').filter(Boolean);
+ if(dirty.some(line=>line.slice(3)!=='hiyuki/database/config.json'||line.slice(0,3)!==' M '))throw Error('Existem alterações locais rastreadas. Atualização cancelada para preservar seus arquivos.');
+ // A configuração do cliente pode diferir; o merge do Git recusa sobrescrevê-la se houver conflito.
  await git('fetch','origin','main')
  const before=await git('rev-parse','HEAD')
  const remote=await git('rev-parse','FETCH_HEAD')

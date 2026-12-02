@@ -6,6 +6,7 @@ const {members,match,quotedMentions,tag}=require('./resenhaMembros')
 const {gamePrize,ranking}=require('./auraJogo')
 const {wrap}=require('./moedaGrupo')
 const words=require('./termoPalavras')
+const termoVisual=require('./termoVisual')
 const {quiz}=require('./auraDesafiosBanco')
 const file=path.resolve(__dirname,'../../database/entretenimento.json')
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
@@ -70,7 +71,8 @@ async function execute(c,k){
  if(k==='t')k='termo';if(k==='p')k='cacapalavras';if(k==='m')k='memoria'
  if(!games.includes(k))return reply('Comando inválido.')
  let s=a[k];if(s&&s.expires<Date.now()){delete a[k];save(d);s=null}
- const finish=async()=>{delete a[k];if(k==='termo')g.rank[me.id]=(g.rank[me.id]||0)+1;const now=Date.now(),last=g.lastPrize||(g.lastPrize={});const eligible=now-(last[me.id]||0)>=60000;if(eligible)last[me.id]=now;save(d);const p=eligible?gamePrize(c.from,me.id,s.id):{error:'cooldown'};return send((k==='termo'?termoBoard(s,c.prefix,true)+'\n\n':'')+'🏆 '+tag(me.id)+(s.answer?' acertou! '+(k==='termo'?s.answer.toUpperCase():s.answer):' venceu!')+(p.error?'':'\n+100 aura'),[me.id])}
+ const showTermo=async(ended=false,extra='',mentions=[])=>{const caption=[ended?'🧩 TERMO — partida encerrada':'🧩 TERMO — '+s.tries+'/6 tentativas',ended?'':'Envie '+help(c,'termo')+' palavra (5 letras).',extra].filter(Boolean).join('\n');try{const image=await termoVisual.render(s,ended);return await c.columbina.sendMessage(c.from,{image,caption,mentions},{quoted:c.info})}catch(e){console.error('Termo imagem:',e.message);return mentions.length?send(termoBoard(s,c.prefix,ended)+'\n\n'+extra,mentions):reply(termoBoard(s,c.prefix,ended)+(extra?'\n\n'+extra:''))}};
+ const finish=async()=>{delete a[k];if(k==='termo')g.rank[me.id]=(g.rank[me.id]||0)+1;const now=Date.now(),last=g.lastPrize||(g.lastPrize={});const eligible=now-(last[me.id]||0)>=60000;if(eligible)last[me.id]=now;save(d);const p=eligible?gamePrize(c.from,me.id,s.id):{error:'cooldown'};const result='🏆 '+tag(me.id)+(s.answer?' acertou! '+(k==='termo'?s.answer.toUpperCase():s.answer):' venceu!')+(p.error?'':'\n+100 aura');return k==='termo'?showTermo(true,result,[me.id]):send(result,[me.id])}
  if(!s){
   if(q&&!['batalha','duelojjk'].includes(k))return reply('Inicia com '+help(c,k))
   s={id:randomUUID(),owner:me.id,expires:Date.now()+180000,tries:0}
@@ -85,18 +87,18 @@ async function execute(c,k){
   else if(k==='detetive'){const v=draw(g,k,mysteries);s.answer=v[1];s.prompt=v[0]}
   else if(k==='adivinhe'){s.answer=draw(g,k,words);const hidden=randomInt(1,4);s.prompt='🔎 Adivinha a palavra: '+[...s.answer].map((x,i)=>i===0||i===4||i===hidden?x.toUpperCase():'_').join(' ')}
   else {const v=draw(g,k,k==='charada'?riddles:k==='enigma'?logic:quiz);s.answer=norm(v[1]);s.answers=v.slice(1).map(norm);s.prompt=(k==='contrarelogio'?'⏱️ 20 segundos! ':'🧩 ')+v[0];if(k==='contrarelogio')s.expires=Date.now()+20000}
-  a[k]=s;save(d);if(k==='termo')return reply(termoBoard(s,c.prefix));return s.players&&k!=='campeonato'?send(s.prompt,s.players):reply(s.prompt+'\nResponda com '+help(c,k)+' resposta.')
+  a[k]=s;save(d);if(k==='termo')return showTermo();return s.players&&k!=='campeonato'?send(s.prompt,s.players):reply(s.prompt+'\nResponda com '+help(c,k)+' resposta.')
  }
- if(!q)return reply(k==='termo'?termoBoard(s,c.prefix):s.prompt)
+ if(!q)return k==='termo'?showTermo():reply(s.prompt)
  if(k==='termo'){
   if(!/^[a-z]{5}$/.test(q))return reply('Digite uma palavra de exatamente 5 letras. Ex.: '+help(c,'termo')+' remar. Nenhuma tentativa foi gasta.');
   if(!words.includes(q))return reply('Essa palavra não está no dicionário do jogo. Tente outra. Nenhuma tentativa foi gasta.');
   if(!Array.isArray(s.termoHistory))s.termoHistory=[];
-  if(s.termoHistory.some(h=>h.guess===q))return reply(termoBoard(s,c.prefix)+'\n\nVocê já tentou essa palavra. Escolha outra; nenhuma tentativa foi gasta.');
+  if(s.termoHistory.some(h=>h.guess===q))return showTermo(false,'Você já tentou essa palavra. Escolha outra; nenhuma tentativa foi gasta.');
   s.tries++;s.termoHistory.push({guess:q,result:termoFeedback(s.answer,q)});
   if(q===s.answer)return finish();
-  if(s.tries>=6){delete a[k];save(d);return reply(termoBoard(s,c.prefix,true)+'\n\n❌ Fim de jogo! A palavra era *'+s.answer.toUpperCase()+'*.\nPara jogar de novo: '+help(c,'termo'))}
-  save(d);return reply(termoBoard(s,c.prefix))
+  if(s.tries>=6){delete a[k];save(d);return showTermo(true,'❌ Fim de jogo! A palavra era *'+s.answer.toUpperCase()+'*.\nPara jogar de novo: '+help(c,'termo'))}
+  save(d);return showTermo()
  }
  if(k==='memoria'){const [i,j,...rest]=q.split(/\s+/).map(Number);if(rest.length||!Number.isInteger(i)||!Number.isInteger(j)||i<1||j<1||i>8||j>8||i===j||s.found.includes(i)||s.found.includes(j))return reply('Escolhe duas posições livres de 1 a 8.');if(s.board[i-1]===s.board[j-1]){s.found.push(i,j);if(s.found.length===8)return finish();save(d);return reply('Acertou! '+s.board.map((v,n)=>s.found.includes(n+1)?v:String(n+1)).join(' '))}return reply(i+': '+s.board[i-1]+' | '+j+': '+s.board[j-1]+' — errou.')}
  if(k==='stop'){const v=q.split('|').map(x=>x.trim());if(v.length!==4||v.some(x=>!x.startsWith(s.letter)||x.length<2))return reply('Quatro respostas com a letra '+s.letter+'.');delete a[k];save(d);return reply('🛑 STOP de '+tag(me.id)+': '+v.join(' | ')+'\nGrupo, confere as categorias.')}
