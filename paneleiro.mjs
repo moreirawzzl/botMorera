@@ -7,6 +7,7 @@ import {memberCheck,manageMember} from './member-access.mjs'
 import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import { registerExtras, muted, temPermissaoDono, temPermissaoIntegral, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
+import { isGroupDelegate as hasGroupDelegate } from './group-delegates.mjs'
 import fs from 'node:fs'
 import { donosJid, donoJid } from './owner-config.mjs'
 import os from 'node:os'
@@ -42,7 +43,7 @@ export function groupBrand(jid){const b=groupPolicies.get(jid)?.brand;return b&&
 globalThis.paneleiroCurrency=jid=>groupBrand(jid)?.currency;
 globalThis.paneleiroCustomization=jid=>groupBrand(jid)?.customization;
 const extra=jid=>groupBrand(jid)?.customization||{};
-export async function groupCommandAllowed(sock,info,name){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins')return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donosJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
+export async function groupCommandAllowed(sock,info,name,delegated=false){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins'||delegated)return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donosJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
 export function prefixo(jid) {
   const custom=groupBrand(jid)?.prefix;if(custom)return custom;
   return manager.ObterPrefixoGrupo(jid) || config().prefix || '.'
@@ -159,6 +160,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
+  const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
   const isFullOwner = (await Promise.all(donosJid.map(id=>temPermissaoIntegral(sender,id,sock,info.key)))).some(Boolean);
   let isDono = isFullOwner || await temPermissaoDono(sender, donosJid, sock, info.key)
   if (!isDono && plugin.category === 'dono' && from.endsWith('@g.us')) {
@@ -182,13 +184,17 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     } catch {}
     if (!isDono && process.env.BOT_DEBUG_MESSAGES === '1') console.log('[Recepção] dono não reconhecido; remetente identificado como', sender.endsWith('@lid') ? 'LID' : 'JID telefônico', '| participante encontrado no grupo:', matchedGroupMember)
   }
+  let isGroupDelegate = false
+  if (!isDono && plugin.category === 'dono') {
+    try { isGroupDelegate = await hasGroupDelegate(sock, from, info.key, sender, canonical) }
+    catch (error) { console.error('Delegação por grupo:', error.message) }
+  }
   if (!isDono && !(await podeUsar(sock,info.key))) {if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[Recepção] acesso negado: bot desligado ou usuário bloqueado');return;}
-  if (plugin.category === 'dono' && !isDono) return reply('Comando exclusivo do dono do bot paneleiro.')
+  if (plugin.category === 'dono' && !isDono && !isGroupDelegate) return reply('Comando exclusivo do dono do bot paneleiro.')
   if (plugin.category === 'premium' && !isDono && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
   const brand=groupBrand(from);
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
-  const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
-  if(!await groupCommandAllowed(sock,info,resolved))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
+  if(!await groupCommandAllowed(sock,info,resolved,isGroupDelegate))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
   if(canonical!=='limites'&&!isFullOwner){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
   if (plugin.category === 'resenha' && !(brand?.resenha??manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
@@ -217,7 +223,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   }
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, donosJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
-    reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}) }
+    reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}), isGroupDelegate }
   ctx.iaContinuation = iaContinuation;
   ctx.rawArgs = texto.slice(prefix.length).trim().replace(/^\S+\s*/, '');
   const self=selfTarget(canonical,ctx,normalizeMessageContent);

@@ -3,7 +3,7 @@ const {members,match,quotedMentions,tag}=require('../../arquivos/js/resenhaMembr
 const game=require('../../arquivos/js/auraJogo')
 module.exports={name:'addaura',description:'Proprietários: adiciona aura. Ex.: .addaura eu 500 ou .addaura @pessoa 500',async execute(c){
  c=wrap(c);
- if(!c.isDono)return c.reply('Exclusivo do dono principal.')
+ if(!c.isDono&&!c.isGroupDelegate)return c.reply('Exclusivo do dono ou do responsável deste grupo.')
  if(!c.isGroup)return c.reply('Só em grupos.')
  const marked=await quotedMentions(c),amounts=c.args.filter(x=>/^\d+$/.test(x))
  const self=marked.length===0&&c.args.length===2&&c.args[0].toLowerCase()==='eu'&&/^\d+$/.test(c.args[1]);

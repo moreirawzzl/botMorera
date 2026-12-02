@@ -3,7 +3,7 @@ const {members,match,quotedMentions,tag}=require('../../arquivos/js/resenhaMembr
 const game=require('../../arquivos/js/auraJogo')
 module.exports={name:'distribuiraura',description:'Proprietários: zera aura da pessoa marcada e divide entre os demais membros.',async execute(c){
  c=wrap(c);
- if(!c.isDono)return c.reply('Exclusivo do dono principal.')
+ if(!c.isDono&&!c.isGroupDelegate)return c.reply('Exclusivo do dono ou do responsável deste grupo.')
  if(!c.isGroup)return c.reply('Só em grupos.')
  const marked=await quotedMentions(c)
  if(marked.length!==1)return c.reply('Use '+c.prefix+'distribuiraura @pessoa.')

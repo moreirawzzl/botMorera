@@ -3,6 +3,7 @@ import {additionalOwner,permanentOwners,isPermanentOwner} from './owner-policy.m
 import fs from 'node:fs'
 import { randomInt, randomUUID } from 'node:crypto'
 import * as baileys from '@whiskeysockets/baileys'
+import { groupDelegateCommands, getGroupDelegate, removeGroupDelegate, setGroupDelegate } from './group-delegates.mjs'
 const {jidNormalizedUser,normalizeMessageContent,getDevice}=baileys
 const file = new URL('./hiyuki/database/mutes.json', import.meta.url)
 const read = () => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
@@ -75,6 +76,39 @@ async function permissaoDono(c) {
   salvarAutorizados(next)
   const id=[...ids].find(x=>x.endsWith('@s.whatsapp.net'))||[...ids][0]
   return c.reply((acao==='add'?'Acesso permanente salvo para ':'Acesso retirado de ')+id.split('@')[0]+'.')
+}
+async function permissaoGrupo(c) {
+  if (!c.isDono) return c.reply('Só um dono pode configurar o responsável deste grupo.')
+  if (!c.isGroup) return c.reply('Use este comando dentro do grupo que deseja configurar.')
+  const action = (c.args[0] || '').toLowerCase()
+  if (action === 'listar') {
+    const delegate = getGroupDelegate(c.from)
+    if (!delegate) return c.reply('Nenhum responsável delegado neste grupo.')
+    const id = delegate.ids.find(value => value.endsWith('@s.whatsapp.net')) || delegate.ids[0]
+    return c.reply('Responsável do grupo: ' + id.split('@')[0] + '\nComandos: ' + delegate.commands.map(name => c.prefix + name).join(', '))
+  }
+  if (action === 'remover') {
+    return c.reply(removeGroupDelegate(c.from) ? '✅ Responsável delegado removido deste grupo.' : 'Não há responsável delegado neste grupo.')
+  }
+
+  const mentions = context(c).mentionedJid || []
+  if (mentions.length !== 1 || c.args.length !== 1 || !c.args[0].startsWith('@')) {
+    return c.reply('Uso: ' + c.prefix + 'admgrupo @pessoa\nComandos liberados: ' + groupDelegateCommands.map(name => c.prefix + name).join(', ') + '\nUse ' + c.prefix + 'admgrupo listar ou ' + c.prefix + 'admgrupo remover.')
+  }
+
+  const mention = mentions[0]
+  const member = c.groupMembers.find(person => [person.id, person.lid, person.phoneNumber].filter(Boolean).some(id => norm(id) === norm(mention)))
+  if (!member) return c.reply('Marque uma pessoa que já participa deste grupo.')
+  const ids = await ownerIds(c.columbina, [mention, member.id, member.lid, member.phoneNumber])
+  if (!ids.size) return c.reply('Não consegui identificar essa pessoa pelo WhatsApp.')
+  const protectedIds = await ownerIds(c.columbina, [...configuredOwnerIds(c), ...permanentOwners(c.donoJid), c.columbina.user?.id, c.columbina.user?.lid])
+  if ([...ids].some(id => protectedIds.has(id)) || [c.columbina.user?.id, c.columbina.user?.lid].some(id => id && ids.has(norm(id)))) {
+    return c.reply('Escolha uma pessoa que não seja dona nem o próprio bot.')
+  }
+
+  const saved = setGroupDelegate(c.from, [...ids], groupDelegateCommands)
+  const id = saved.ids.find(value => value.endsWith('@s.whatsapp.net')) || saved.ids[0]
+  return c.reply('✅ Responsável do grupo definido: ' + id.split('@')[0] + '\nComandos liberados: ' + saved.commands.map(name => c.prefix + name).join(', ') + '\nA configuração vale somente neste grupo.')
 }
 const offFile=new URL('./hiyuki/database/commercial-only.json',import.meta.url)
 function readOff(){if(!fs.existsSync(offFile))return [];const d=JSON.parse(fs.readFileSync(offFile,'utf8'));if(!Array.isArray(d)||d.some(r=>!Array.isArray(r)||r.some(i=>typeof i!=='string'||!validOwnerId(i))))throw Error('Lista comercial inválida.');return d;}
@@ -193,6 +227,7 @@ export async function quoteImage(ctx){
 }
 export function registerExtras(manager) {
   manager.commands.set('perm',plugin('perm','dono','Gerencia acesso aos comandos de dono',permissaoDono))
+  manager.commands.set('admgrupo',plugin('admgrupo','dono','Define o responsável por comandos permitidos neste grupo',permissaoGrupo))
   const list=[
     ...['off','on','offlist'].map(action=>plugin(action,'dono',({off:'Restringe pessoa ao atendimento comercial',on:'Remove restrição comercial',offlist:'Lista pessoas em modo OFF'})[action],c=>offCommand(c,action))),
     plugin('add','admin','Adiciona membro ou envia convite privado quando a adição é bloqueada',async c=>{
@@ -227,7 +262,7 @@ export function registerExtras(manager) {
     }),
     plugin('quote','cmds-aleatorios','Cria imagem de uma mensagem citada',quoteImage,['frase']),
     ...['mute','unmute','mutados'].map(action=>plugin(action,action==='mutados'?'admin':'dono',({mute:'Bloqueia comandos do bot',unmute:'Desbloqueia comandos',mutados:'Lista usuários bloqueados'})[action],async c=>{
-      if(action!=='mutados'&&!c.isDono)return c.reply('Somente um dono pode bloquear ou desbloquear usuários.'); if(!admin(c))return c.reply('Comando exclusivo de administradores.'); const global=c.args.includes('global')||!c.isGroup; if(global&&!c.isDono)return c.reply('Só o dono pode bloquear globalmente.'); const scope=global?'global':c.from; const data=read(), entries=data[scope]||{};
+      const delegatedLocal=c.isGroupDelegate&&c.isGroup&&!c.args.includes('global')&&action!=='mutados'; if(action!=='mutados'&&!c.isDono&&!delegatedLocal)return c.reply('Somente um dono ou responsável do grupo pode bloquear ou desbloquear usuários.'); if(!admin(c)&&!delegatedLocal)return c.reply('Comando exclusivo de administradores.'); const global=c.args.includes('global')||!c.isGroup; if(global&&!c.isDono)return c.reply('Só o dono pode bloquear globalmente.'); const scope=global?'global':c.from; const data=read(), entries=data[scope]||{};
       if(action==='mutados'){const active=Object.entries(entries).filter(([,v])=>v===0||v>Date.now());return c.reply(active.length?'🔇 Bloqueados ('+scope.replace(c.from,'grupo')+'):\n'+active.map(([id,v])=>id.split('@')[0]+' — '+(v===0?'permanente':new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))).join('\n'):'Nenhum usuário bloqueado.');}
       const id=await target(c); if(!id)return c.reply('Marque uma pessoa, informe o número ou responda à mensagem.'); if((await ownerIds(c.columbina,[id])).some(owner=>configuredOwnerIds(c).includes(owner))||id===await canonical(c.columbina,c.columbina.user?.id))return c.reply('Não é possível bloquear o dono ou o bot.');
       if(action==='unmute'){delete entries[id]; data[scope]=entries;save(data);return c.reply('Usuário desbloqueado neste escopo.');}
