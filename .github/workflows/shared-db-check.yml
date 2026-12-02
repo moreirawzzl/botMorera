@@ -33,3 +33,7 @@ jobs:
       - run: node --check extras.mjs && node --check hiyuki/plugins/cmds-aleatorios/perfil.js && node --check hiyuki/plugins/resenha/roubaraura.js && node --test test/chamada.test.mjs
 
       - run: node --check hiyuki/plugins/cmds-aleatorios/rastreio.js && node --test test/rastreio.test.mjs
+
+      - run: node --check self-target.mjs && node --test test/self-target.test.mjs
+
+      - run: node --check hiyuki/plugins/dono/sair.js && node --test test/botsair.test.mjs

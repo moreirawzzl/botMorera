@@ -22,7 +22,7 @@ const heading=(c,k)=>'╭─ *'+(clean(c.brand?.name||'BOT PANELEIRO').slice(0,6
 function group(d,id){return d[id]||(d[id]={active:{},rank:{}})}
 function entries(g){return g.chamada||(g.chamada={})}
 function same(row,id){return row.id===id||row.aliases.includes(id)}
-function usage(c){return c.prefix+'chamadaadd membro @pessoa Apelido\n'+c.prefix+'chamada membro\n'+c.prefix+'chamadadel membro @pessoa\nCategorias: membro, admin, dono (somente rótulos da lista). Se o nome marcado tiver espaços, use @pessoa | Apelido.'}
+function usage(c){return c.prefix+'chamadaadd membro @pessoa Apelido\n'+c.prefix+'chamadaadd membro eu Apelido\n'+c.prefix+'chamada membro\n'+c.prefix+'chamadadel membro @pessoa\nCategorias: membro, admin, dono (somente rótulos da lista). Se o nome marcado tiver espaços, use @pessoa | Apelido.'}
 async function target(c,rows){const ids=await quotedMentions(c);if(ids.length>1)return null;const quoted=!ids.length?(await c.quotedAuthor())?.id:null;const row=await match(c,rows,ids[0]||quoted);return row?{row,quoted:!!quoted}:null}
 async function execute(c,op){
  if(!c.isGroup)return c.reply('❌ Este comando só funciona em grupos.')
