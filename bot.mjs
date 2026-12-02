@@ -334,9 +334,12 @@ async function iniciar() {
       if (!m.message || !m.key?.id) continue
       rememberName(m)
       const horario = Number(m.messageTimestamp)
-      const aoVivo=!historico&&isLiveMessage(eventType,horario,conectadoEm);
+      const agora = Math.floor(Date.now() / 1000)
+      const timestampRecente = Number.isFinite(horario) && horario >= agora - 45 && horario <= agora + 5
+      const notifyAtual = eventType !== 'notify' || (timestampRecente && Number.isFinite(conectadoEm) && horario > conectadoEm)
+      const aoVivo=!historico&&notifyAtual&&isLiveMessage(eventType,horario,conectadoEm,agora);
       if (historico && !(horario >= registro.desde)) continue
-      if(!aoVivo&&!historico){debugMessage('append antigo ignorado');continue;}
+      if(!aoVivo&&!historico){debugMessage('evento antigo ignorado','tipo='+eventType);continue;}
       if(aoVivo&&eventType==='append')debugMessage('append recente aceito como mensagem ao vivo');
 
       const conteudo = Baileys.normalizeMessageContent
@@ -408,6 +411,7 @@ async function iniciar() {
       const commandName=isCommand?comando.slice(prefix.length).trim().split(/\s+/)[0].toLowerCase():'';
       if(emGrupo&&isCommand){const disabled=panelPolicies.get(jid)?.disabledCommands;const canonical=({jogodavelha:'velha',sticker:'fig',s:'fig'})[commandName]||commandName;if(Array.isArray(disabled)&&disabled.includes(canonical)){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Este comando está desativado pelo responsável do grupo.',m).catch(()=>{});continue;}}
       const fig = comando.startsWith(prefix) && /^\s*fig[aá]udio(?:\s|$)/iu.test(comando.slice(prefix.length))
+      if(fig&&!aoVivo){debugMessage('figaudio antigo ignorado');continue;}
       if (!fig) {
         const ehComando = comando.startsWith(prefix)
         if (aoVivo && ehComando && !recentes.has(chave)) {
