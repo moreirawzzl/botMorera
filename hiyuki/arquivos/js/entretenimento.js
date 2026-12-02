@@ -31,6 +31,23 @@ const mysteries=objects.flatMap((obj,i)=>Array.from({length:20},(_,j)=>{const gu
 const riddles=Array.from({length:25},(_,i)=>Array.from({length:20},(_,j)=>{const a=i+4,b=j+3;return ['Tenho '+(a*b)+' moedas para distribuir em '+b+' sacos com quantidades iguais. Quantas moedas vão em cada saco?',String(a)]})).flat()
 const logic=Array.from({length:25},(_,i)=>Array.from({length:20},(_,j)=>{const a=i+2,b=j+2;return ['Complete a sequência: '+[a,a+b,a+2*b,a+3*b].join(', ')+', ?',String(a+4*b)]})).flat()
 const games=['termo','adivinhe','bandeira','stop','cacapalavras','memoria','charada','contrarelogio','enigma','quiz_animais','detetive','batalha','duelojjk','campeonato']
+function termoFeedback(answer,guess){
+ const left=answer.split(''),result=Array(5).fill('⬛');
+ for(let i=0;i<5;i++)if(guess[i]===left[i]){result[i]='🟩';left[i]=null}
+ for(let i=0;i<5;i++)if(result[i]==='⬛'){const j=left.indexOf(guess[i]);if(j>=0){result[i]='🟨';left[j]=null}}
+ return result;
+}
+function termoBoard(s,prefix,ended=false){
+ const history=Array.isArray(s.termoHistory)?s.termoHistory.slice(-6):[];
+ const tried=Math.min(6,Math.max(0,Number(s.tries)||0));
+ const missing=Math.max(0,tried-history.length);
+ const lines=Array.from({length:6},(_,i)=>{
+  const h=history[i-missing];
+  const row=i<missing?'(tentativa anterior não registrada)':h?h.guess.toUpperCase().split('').map((letter,j)=>h.result[j]+letter).join('  '):'⬜  ⬜  ⬜  ⬜  ⬜';
+  return String(i+1).padStart(2,'0')+' │ '+row;
+ });
+ return ['🧩 *TERMO — PANELEIRO*','','*Tentativas: '+tried+'/6*',...lines,'','🟩 Letra e posição corretas','🟨 Letra certa, posição errada','⬛ Letra ausente ou repetida a mais',...(!ended?['','Restam *'+(6-tried)+'* tentativas.','Envie *'+prefix+'termo palavra* (5 letras).','Use '+prefix+'termo-parar para encerrar.']:[])].join('\n');
+}
 const help=(c,k)=>c.prefix+k
 async function execute(c,k){
  if(!c.isGroup)return c.reply('Isso aqui é pra grupo.')
@@ -53,11 +70,11 @@ async function execute(c,k){
  if(k==='t')k='termo';if(k==='p')k='cacapalavras';if(k==='m')k='memoria'
  if(!games.includes(k))return reply('Comando inválido.')
  let s=a[k];if(s&&s.expires<Date.now()){delete a[k];save(d);s=null}
- const finish=async()=>{delete a[k];if(k==='termo')g.rank[me.id]=(g.rank[me.id]||0)+1;const now=Date.now(),last=g.lastPrize||(g.lastPrize={});const eligible=now-(last[me.id]||0)>=60000;if(eligible)last[me.id]=now;save(d);const p=eligible?gamePrize(c.from,me.id,s.id):{error:'cooldown'};return send('🏆 '+tag(me.id)+(s.answer?' acertou! '+s.answer:' venceu!')+(p.error?'':'\n+100 aura'),[me.id])}
+ const finish=async()=>{delete a[k];if(k==='termo')g.rank[me.id]=(g.rank[me.id]||0)+1;const now=Date.now(),last=g.lastPrize||(g.lastPrize={});const eligible=now-(last[me.id]||0)>=60000;if(eligible)last[me.id]=now;save(d);const p=eligible?gamePrize(c.from,me.id,s.id):{error:'cooldown'};return send((k==='termo'?termoBoard(s,c.prefix,true)+'\n\n':'')+'🏆 '+tag(me.id)+(s.answer?' acertou! '+(k==='termo'?s.answer.toUpperCase():s.answer):' venceu!')+(p.error?'':'\n+100 aura'),[me.id])}
  if(!s){
   if(q&&!['batalha','duelojjk'].includes(k))return reply('Inicia com '+help(c,k))
   s={id:randomUUID(),owner:me.id,expires:Date.now()+180000,tries:0}
-  if(k==='termo'){s.answer=draw(g,k,words);s.prompt='🟩 TERMO — seis tentativas. '+help(c,'t')+' palavra'}
+  if(k==='termo'){s.answer=draw(g,k,words);s.termoHistory=[];s.prompt='🧩 TERMO — descubra a palavra de 5 letras em seis tentativas.'}
   else if(k==='cacapalavras'){s.answer=draw(g,k,words);const grid=Array.from({length:8},()=>Array.from({length:8},()=>pick('abcdefghijklmnopqrstuvwxyz'.split(''))).join(' '));const row=randomInt(8),start=randomInt(4),letters=grid[row].split(' ');letters.splice(start,5,...s.answer);grid[row]=letters.join(' ');s.prompt='🔎 CAÇA-PALAVRAS — encontre uma palavra de 5 letras (horizontal).\n'+grid.join('\n')+'\n'+help(c,'p')+' palavra'}
   else if(k==='bandeira'){const v=draw(g,k,countries);s.answer=v[1];s.prompt=v[0]+' Qual país? '+help(c,k)+' país'}
   else if(k==='quiz_animais'){const v=draw(g,k,animalQuestions);s.answer=norm(v[1]);s.prompt=v[0]}
@@ -68,10 +85,19 @@ async function execute(c,k){
   else if(k==='detetive'){const v=draw(g,k,mysteries);s.answer=v[1];s.prompt=v[0]}
   else if(k==='adivinhe'){s.answer=draw(g,k,words);const hidden=randomInt(1,4);s.prompt='🔎 Adivinha a palavra: '+[...s.answer].map((x,i)=>i===0||i===4||i===hidden?x.toUpperCase():'_').join(' ')}
   else {const v=draw(g,k,k==='charada'?riddles:k==='enigma'?logic:quiz);s.answer=norm(v[1]);s.answers=v.slice(1).map(norm);s.prompt=(k==='contrarelogio'?'⏱️ 20 segundos! ':'🧩 ')+v[0];if(k==='contrarelogio')s.expires=Date.now()+20000}
-  a[k]=s;save(d);return s.players&&k!=='campeonato'?send(s.prompt,s.players):reply(s.prompt+'\nResponda com '+help(c,k)+' resposta.')
+  a[k]=s;save(d);if(k==='termo')return reply(termoBoard(s,c.prefix));return s.players&&k!=='campeonato'?send(s.prompt,s.players):reply(s.prompt+'\nResponda com '+help(c,k)+' resposta.')
  }
- if(!q)return reply(s.prompt)
- if(k==='termo'){if(!words.includes(q))return reply('Palavra inválida.');s.tries++;if(q===s.answer)return finish();const left=s.answer.split(''),result=Array(5).fill('⬛');for(let i=0;i<5;i++)if(q[i]===left[i]){result[i]='🟩';left[i]=null}for(let i=0;i<5;i++)if(result[i]==='⬛'){const j=left.indexOf(q[i]);if(j>=0){result[i]='🟨';left[j]=null}}if(s.tries>=6){delete a[k];save(d);return reply(result.join('')+'\nAcabou, porra. Era '+s.answer)}save(d);return reply(result.join('')+' '+q.toUpperCase()+' — '+s.tries+'/6')}
+ if(!q)return reply(k==='termo'?termoBoard(s,c.prefix):s.prompt)
+ if(k==='termo'){
+  if(!/^[a-z]{5}$/.test(q))return reply('Digite uma palavra de exatamente 5 letras. Ex.: '+help(c,'termo')+' remar. Nenhuma tentativa foi gasta.');
+  if(!words.includes(q))return reply('Essa palavra não está no dicionário do jogo. Tente outra. Nenhuma tentativa foi gasta.');
+  if(!Array.isArray(s.termoHistory))s.termoHistory=[];
+  if(s.termoHistory.some(h=>h.guess===q))return reply(termoBoard(s,c.prefix)+'\n\nVocê já tentou essa palavra. Escolha outra; nenhuma tentativa foi gasta.');
+  s.tries++;s.termoHistory.push({guess:q,result:termoFeedback(s.answer,q)});
+  if(q===s.answer)return finish();
+  if(s.tries>=6){delete a[k];save(d);return reply(termoBoard(s,c.prefix,true)+'\n\n❌ Fim de jogo! A palavra era *'+s.answer.toUpperCase()+'*.\nPara jogar de novo: '+help(c,'termo'))}
+  save(d);return reply(termoBoard(s,c.prefix))
+ }
  if(k==='memoria'){const [i,j,...rest]=q.split(/\s+/).map(Number);if(rest.length||!Number.isInteger(i)||!Number.isInteger(j)||i<1||j<1||i>8||j>8||i===j||s.found.includes(i)||s.found.includes(j))return reply('Escolhe duas posições livres de 1 a 8.');if(s.board[i-1]===s.board[j-1]){s.found.push(i,j);if(s.found.length===8)return finish();save(d);return reply('Acertou! '+s.board.map((v,n)=>s.found.includes(n+1)?v:String(n+1)).join(' '))}return reply(i+': '+s.board[i-1]+' | '+j+': '+s.board[j-1]+' — errou.')}
  if(k==='stop'){const v=q.split('|').map(x=>x.trim());if(v.length!==4||v.some(x=>!x.startsWith(s.letter)||x.length<2))return reply('Quatro respostas com a letra '+s.letter+'.');delete a[k];save(d);return reply('🛑 STOP de '+tag(me.id)+': '+v.join(' | ')+'\nGrupo, confere as categorias.')}
  if(k==='batalha'||k==='duelojjk'){const i=s.players.indexOf(me.id),j=1-i;if(i!==s.turn)return reply('Não é tua vez.');if(!['atacar','defender',...(k==='duelojjk'?['especial']:[])].includes(q))return reply('Atacar ou defender'+(k==='duelojjk'?' ou especial':'')+'.');if(q==='defender'){s.guard[i]=true;s.energy[i]=Math.min(3,s.energy[i]+1)}else{if(q==='especial'&&s.energy[i]<2)return reply('Sem energia.');if(q==='especial')s.energy[i]-=2;let hit=q==='especial'?randomInt(24,40):randomInt(12,24);if(s.guard[j])hit=Math.floor(hit/2);s.guard[j]=false;s.hp[j]=Math.max(0,s.hp[j]-hit);if(!s.hp[j])return finish()}s.turn=j;save(d);return send('⚔️ '+s.hp[0]+' HP × '+s.hp[1]+' HP\nVez de '+tag(s.players[j]),s.players)}
@@ -80,4 +106,4 @@ async function execute(c,k){
  return reply(pick(['Errou, porra.','Não foi dessa vez.','Passou longe, caramba.','Tenta de novo.']))
 }
 const queues=new Map();function run(c,k){const previous=queues.get(c.from)||Promise.resolve();const next=previous.catch(()=>{}).then(()=>execute(c,k));queues.set(c.from,next);return next.finally(()=>{if(queues.get(c.from)===next)queues.delete(c.from)})}
-module.exports={execute:run}
+module.exports={execute:run,termoFeedback,termoBoard}
