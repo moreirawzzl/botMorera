@@ -37,3 +37,5 @@ jobs:
       - run: node --check self-target.mjs && node --test test/self-target.test.mjs
 
       - run: node --check hiyuki/plugins/dono/sair.js && node --test test/botsair.test.mjs
+
+      - run: node --test test/blackjack-split.test.mjs
