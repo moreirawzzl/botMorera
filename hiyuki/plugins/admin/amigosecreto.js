@@ -1,8 +1,9 @@
 const { randomInt } = require('node:crypto')
+const fs=require('node:fs'),path=require('node:path')
 
 const MAX_PENDING_DRAWS = 250
-const pendingByGroup = new Map()
-const inProgress = new Set()
+const DELIVERY_INTERVAL=60_000
+const stateFile=path.resolve(__dirname,'../../../auth/amigosecreto.json')
 const VALID_JID = /^\d+@(s\.whatsapp\.net|lid)$/
 
 function normalizeJid(value) {
@@ -27,12 +28,6 @@ async function privateJid(member, sock) {
   return lid
 }
 
-function fallbackJid(member, preferred) {
-  return [member?.id, member?.jid, member?.lid, member?.phoneNumber]
-    .map(normalizeJid)
-    .find(id => VALID_JID.test(id) && id !== preferred) || ''
-}
-
 async function groupParticipants(members, botNumber, botUser, sock) {
   const botIds = new Set([botNumber, botUser?.id, botUser?.lid, botUser?.phoneNumber].map(normalizeJid).filter(Boolean))
   const seen = new Set()
@@ -51,7 +46,7 @@ async function groupParticipants(members, botNumber, botUser, sock) {
     rows.push({
       key: identities.find(id => id.endsWith('@s.whatsapp.net')) || identities[0],
       jid,
-      fallbackJid: fallbackJid(member, jid),
+      identities,
       mentionJid: jid
     })
   }
@@ -75,59 +70,148 @@ function derangement(rows) {
   throw new Error('Não foi possível montar um sorteio válido.')
 }
 
-async function sendPrivate(sock, job, payload) {
-  const destinations = [...new Set([job.to, job.fallbackTo].filter(Boolean))]
-  for (const jid of destinations) {
-    try {
-      await sock.sendMessage(jid, payload)
-      return true
-    } catch {}
-  }
-  return false
+// Keep the draw and delivery states private and durable; never automatically resume after restart.
+function fileStorage(){
+ return {
+  load(){try{return JSON.parse(fs.readFileSync(stateFile,'utf8'))}catch(e){if(e.code==='ENOENT')return {draws:{},nextAt:0};throw e}},
+  save(state){fs.mkdirSync(path.dirname(stateFile),{recursive:true});const tmp=stateFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state),{mode:0o600});fs.renameSync(tmp,stateFile)}
+ }
 }
-
-module.exports = {
-  name: 'amigosecreto',
-  description: 'Sorteia e envia cada resultado no privado.',
-  async execute(c) {
-    if (!c.isGroup || !c.isAdm) return c.reply('Somente administradores podem iniciar o amigo secreto em grupos.')
-    if (inProgress.has(c.from)) return c.reply('Já estou enviando os resultados deste grupo. Aguarde um pouco.')
-
-    inProgress.add(c.from)
-    try {
-      let jobs = pendingByGroup.get(c.from)
-      const retry = Boolean(jobs)
-      if (!jobs) {
-        if (pendingByGroup.size >= MAX_PENDING_DRAWS) return c.reply('Há muitos sorteios com mensagens privadas pendentes. Resolva as entregas anteriores antes de iniciar outro.')
-
-        const participants = await groupParticipants(c.groupMembers, c.botNumber, c.columbina.user, c.columbina)
-        if (participants.length < 2) return c.reply('Preciso de pelo menos 2 participantes, sem contar o bot.')
-
-        const targets = derangement(participants)
-        jobs = participants.map((person, index) => ({ to: person.jid, fallbackTo: person.fallbackJid, target: targets[index].mentionJid }))
-      }
-
-      const failed = []
-      for (const job of jobs) {
-        const text = '🎁 *Amigo secreto*\nVocê tirou: @' + job.target.split('@')[0] + '.\n\nGuarde o segredo até a revelação! ✨'
-        const sent = await sendPrivate(c.columbina, job, { text, mentions: [job.target] })
-        if (!sent) failed.push(job)
-      }
-
-      if (failed.length) {
-        pendingByGroup.set(c.from, failed)
-        console.error('Amigo secreto: falharam ' + failed.length + ' envios privados.')
-        return c.reply('⚠️ Não consegui entregar ' + failed.length + ' mensagem(ns) no privado. Algumas pessoas já receberam. Peça para quem não recebeu abrir uma conversa com o bot e execute .amigosecreto novamente; vou tentar somente os envios pendentes, sem trocar os pares. Não inicie outra rodada.')
-      }
-
-      pendingByGroup.delete(c.from)
-      if (retry) return c.reply('✅ Enviei no privado os resultados que estavam pendentes. Nenhum par foi alterado.')
-      return c.reply('✅ Sorteio criado! Solicitei o envio privado para ' + jobs.length + ' participantes. Se alguém não receber, peça para avisar o administrador antes de iniciar outra rodada.')
-    } catch (error) {
-      console.error('Amigo secreto: não foi possível concluir o sorteio.')
-      return c.reply('Não consegui concluir o amigo secreto. Tente novamente em instantes.')
-    } finally {
-      inProgress.delete(c.from)
-    }
+function createPlugin({storage=fileStorage(),now=Date.now,schedule=setTimeout,cancel=clearTimeout}={}){
+ let state,storageFailed=false,timer=null,busy=false,commandTail=Promise.resolve()
+ const live=new Map()
+ const persist=()=>storage.save(state)
+ function initialize(){
+  if(storageFailed)throw Error('Fila indisponível')
+  if(state)return
+  try{
+   state=storage.load()
+   if(!state||!state.draws||typeof state.draws!=='object'||!Number.isFinite(state.nextAt))throw Error('Fila inválida')
+   let changed=false
+   for(const draw of Object.values(state.draws))for(const job of draw.jobs||[])if(job.status==='sending'){job.status='uncertain';changed=true}
+   if(changed)persist()
+  }catch(e){storageFailed=true;throw e}
+ }
+ const queued=draw=>(draw.jobs||[]).filter(j=>j.status==='queued')
+ function stopTimer(){if(timer!==null){cancel(timer);timer=null}}
+ function pauseAll(){live.clear();stopTimer()}
+ function kick(){
+  if(storageFailed||busy||timer!==null)return
+  const next=[...live].find(([group])=>queued(state.draws[group]||{}).length)
+  if(!next)return
+  const delay=Math.max(0,state.nextAt-now())
+  timer=schedule(()=>{timer=null;return deliver()},delay)
+  timer?.unref?.()
+ }
+ async function deliver(){
+  if(busy||storageFailed)return
+  const item=[...live].find(([group])=>queued(state.draws[group]||{}).length)
+  if(!item)return
+  if(now()<state.nextAt){kick();return}
+  const [group,sock]=item,draw=state.draws[group],job=queued(draw)[0]
+  busy=true
+  try{
+   job.status='sending';state.nextAt=now()+DELIVERY_INTERVAL;persist()
+   const text='🎁 *Amigo secreto*\nVocê tirou: @'+job.target.split('@')[0]+'.\n\nGuarde o segredo até a revelação! ✨'
+   try{
+    await sock.sendMessage(job.to,{text,mentions:[job.target]})
+    job.status='sent'
+   }catch{
+    // An error can mean uncertain delivery. Do not try another JID or retry on its own.
+    job.status='uncertain';pauseAll()
+    console.warn('Amigo secreto: entrega não confirmada. Fila pausada; verifique a conexão.')
+   }
+   state.nextAt=Math.max(state.nextAt,now()+DELIVERY_INTERVAL);persist()
+   if(!queued(draw).length)live.delete(group)
+  }catch{
+   storageFailed=true;pauseAll()
+   console.error('Amigo secreto: fila não pôde ser salva. Entregas interrompidas.')
+  }finally{busy=false;kick()}
+ }
+ async function participant(c){
+  const ids=new Set([c.sender,c.info?.key?.participant,c.info?.key?.participantAlt].map(normalizeJid).filter(Boolean))
+  const member=(c.groupMembers||[]).find(m=>memberAliases(m).some(id=>ids.has(id)))
+  if(!member)return null
+  const [row]=await groupParticipants([member],c.botNumber,c.columbina.user,c.columbina)
+  return row||null
+ }
+ const matches=(row,other)=>row.identities.some(id=>other.identities.includes(id))
+ function status(draw,cmd,group){
+  if(draw.phase==='open')return '🎁 Inscrições abertas: '+draw.people.length+' participante(s).\nUse '+cmd+' entrar para autorizar o recebimento do resultado no privado ou '+cmd+' sair para desistir. O administrador inicia com '+cmd+' sortear.'
+  const count=key=>draw.jobs.filter(j=>j.status===key).length
+  const remaining=count('queued'),uncertain=count('uncertain')
+  return '🎁 Amigo secreto • '+(live.has(group)?'enviando (1 por minuto)':remaining?'pausado':'entregas encerradas')+'\nEntregues: '+count('sent')+'/'+draw.jobs.length+'\nNa fila: '+remaining+'\nSem confirmação: '+uncertain+'\nRetirados da entrega: '+count('withdrawn')+(remaining&&!live.has(group)?'\nAdministrador: '+cmd+' retomar após verificar a conta.':'')+(uncertain?'\nQuem não recebeu pode usar '+cmd+' receber depois de verificar seu privado.':'')
+ }
+ async function execute(c){
+  if(!c.isGroup)return c.reply('Use o amigo secreto dentro de um grupo.')
+  initialize()
+  const group=c.from,cmd=(c.prefix||'.')+'amigosecreto',op=String(c.q||'').trim().toLowerCase()
+  let draw=state.draws[group]
+  if(['entrar','sair','receber'].includes(op)){
+   if(!draw)return c.reply('Não há amigo secreto aberto neste grupo.')
+   const row=await participant(c)
+   if(!row)return c.reply('Não consegui identificar você no grupo.')
+   if(op==='entrar'){
+    if(draw.phase!=='open')return c.reply('As inscrições já foram encerradas.')
+    if(draw.people.some(p=>matches(row,p)))return c.reply('Você já está inscrito.')
+    draw.people.push(row);persist()
+    return c.reply('✅ Inscrição confirmada. Você autorizou uma mensagem privada com seu resultado. Abra uma conversa com o bot para receber o resultado; se mudar de ideia, use '+cmd+' sair.')
+   }
+   if(op==='sair'){
+    if(draw.phase==='open'){draw.people=draw.people.filter(p=>!matches(row,p));persist();return c.reply('Você saiu das inscrições.')}
+    const job=draw.jobs.find(j=>matches(row,j))
+    if(!job)return c.reply('Você não está neste sorteio.')
+    if(job.status==='queued'||job.status==='uncertain'){job.status='withdrawn';persist();return c.reply('Seu envio privado foi cancelado. Os pares do sorteio não mudaram.')}
+    return c.reply('Seu resultado já foi enviado ou está em envio.')
+   }
+   const job=draw.jobs?.find(j=>matches(row,j))
+   if(!job||job.status!=='uncertain')return c.reply('Não há entrega sem confirmação para você.')
+   job.status='queued';persist()
+   return c.reply('Pedido de nova entrega registrado. O administrador deve retomar a fila após verificar a conta.')
   }
+  if(!c.isAdm)return c.reply('Somente administradores podem iniciar ou gerenciar o sorteio. Para participar, use '+cmd+' entrar.')
+  if(op==='status')return c.reply(draw?status(draw,cmd,group):'Não há sorteio aberto.')
+  if(op==='parar'){
+   live.delete(group);if(!live.size)stopTimer()
+   return c.reply('Entregas pausadas. Nenhum par foi alterado.')
+  }
+  if(op==='encerrar'){
+   if(!draw)return c.reply('Não há sorteio aberto.')
+   if(live.has(group)||draw.jobs?.some(j=>j.status==='sending'||j.status==='queued'||j.status==='uncertain'))return c.reply('Ainda há entregas pendentes. Pause e conclua as pendências antes de encerrar.')
+   delete state.draws[group];persist();return c.reply('Sorteio encerrado.')
+  }
+  if(op==='retomar'){
+   if(draw?.phase!=='drawn'||!queued(draw).length)return c.reply('Não há entregas na fila para retomar.')
+   if(live.has(group))return c.reply(status(draw,cmd,group))
+   live.set(group,c.columbina);state.nextAt=Math.max(state.nextAt,now()+DELIVERY_INTERVAL);persist();kick()
+   return c.reply('Fila retomada: uma mensagem privada por minuto, sem trocar os pares.')
+  }
+  if(op==='abrir'||(!op&&!draw)){
+   if(draw)return c.reply(status(draw,cmd,group))
+   if(Object.keys(state.draws).length>=MAX_PENDING_DRAWS)return c.reply('Há muitos sorteios abertos. Encerre os anteriores.')
+   draw=state.draws[group]={phase:'open',people:[]};persist()
+   return c.reply(status(draw,cmd,group))
+  }
+  if(op==='sortear'||(!op&&draw?.phase==='open')){
+   if(draw?.phase!=='open')return c.reply(draw?status(draw,cmd,group):'Abra as inscrições com '+cmd+' abrir.')
+   const enrolled=(c.groupMembers||[]).filter(m=>memberAliases(m).some(id=>draw.people.some(p=>p.identities.includes(id))))
+   const current=await groupParticipants(enrolled,c.botNumber,c.columbina.user,c.columbina)
+   const people=current.filter(p=>draw.people.some(previous=>matches(p,previous)))
+   if(people.length<2)return c.reply('Preciso de pelo menos 2 participantes inscritos voluntariamente.')
+   const targets=derangement(people)
+   draw.jobs=people.map((person,i)=>({identities:person.identities,to:person.jid,target:targets[i].mentionJid,status:'queued'}))
+   draw.phase='drawn';delete draw.people
+   state.nextAt=Math.max(state.nextAt,now()+DELIVERY_INTERVAL);persist()
+   live.set(group,c.columbina);kick()
+   return c.reply('✅ Sorteio criado para '+people.length+' participantes. Vou entregar um resultado por minuto no privado, somente para quem se inscreveu. A fila não envia novamente sem pedido expresso.')
+  }
+  return c.reply(draw?status(draw,cmd,group):'Use '+cmd+' abrir para iniciar as inscrições.')
+ }
+ return {name:'amigosecreto',description:'Sorteio voluntário; entrega privada de um resultado por minuto.',execute(c){
+  const next=commandTail.catch(()=>{}).then(()=>execute(c)).catch(()=>{
+   storageFailed=true;pauseAll();return c.reply('Não consegui salvar ou processar o sorteio com segurança. Entregas pausadas.')
+  })
+  commandTail=next;return next
+ }}
 }
+module.exports={...createPlugin(),createPlugin}
