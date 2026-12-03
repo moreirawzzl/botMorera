@@ -3,6 +3,7 @@ const { randomInt } = require('node:crypto')
 const MAX_PENDING_DRAWS = 250
 const pendingByGroup = new Map()
 const inProgress = new Set()
+const VALID_JID = /^\d+@(s\.whatsapp\.net|lid)$/
 
 function normalizeJid(value) {
   return typeof value === 'string' ? value.trim().replace(/:\d+@/, '@').toLowerCase() : ''
@@ -12,21 +13,47 @@ function memberAliases(member) {
   return [...new Set([member?.id, member?.jid, member?.lid, member?.phoneNumber].map(normalizeJid).filter(Boolean))]
 }
 
-function groupParticipants(members, botNumber, botUser) {
+async function privateJid(member, sock) {
+  const aliases = memberAliases(member).filter(id => VALID_JID.test(id))
+  const phone = aliases.find(id => id.endsWith('@s.whatsapp.net'))
+  if (phone) return phone
+
+  const lid = aliases.find(id => id.endsWith('@lid'))
+  if (!lid) return ''
+  try {
+    const mapped = normalizeJid(await sock.signalRepository?.lidMapping?.getPNForLID?.(lid))
+    if (VALID_JID.test(mapped) && mapped.endsWith('@s.whatsapp.net')) return mapped
+  } catch {}
+  return lid
+}
+
+function fallbackJid(member, preferred) {
+  return [member?.id, member?.jid, member?.lid, member?.phoneNumber]
+    .map(normalizeJid)
+    .find(id => VALID_JID.test(id) && id !== preferred) || ''
+}
+
+async function groupParticipants(members, botNumber, botUser, sock) {
   const botIds = new Set([botNumber, botUser?.id, botUser?.lid, botUser?.phoneNumber].map(normalizeJid).filter(Boolean))
   const seen = new Set()
   const rows = []
 
   for (const member of members || []) {
     const aliases = memberAliases(member)
-    if (!aliases.length || aliases.some(id => botIds.has(id)) || aliases.some(id => seen.has(id))) continue
+    if (!aliases.length || aliases.some(id => botIds.has(id))) continue
 
-    const jid = normalizeJid(member.id || member.jid || member.phoneNumber || member.lid)
-    const mentionJid = normalizeJid(member.phoneNumber || member.id || member.lid || member.jid)
-    if (!/^\d+@(s\.whatsapp\.net|lid)$/.test(jid) || !/^\d+@(s\.whatsapp\.net|lid)$/.test(mentionJid)) continue
+    const jid = await privateJid(member, sock)
+    if (!VALID_JID.test(jid)) continue
+    const identities = [...new Set([...aliases, jid])]
+    if (identities.some(id => botIds.has(id) || seen.has(id))) continue
 
-    aliases.forEach(id => seen.add(id))
-    rows.push({ key: aliases.find(id => id.endsWith('@s.whatsapp.net')) || aliases[0], jid, mentionJid })
+    identities.forEach(id => seen.add(id))
+    rows.push({
+      key: identities.find(id => id.endsWith('@s.whatsapp.net')) || identities[0],
+      jid,
+      fallbackJid: fallbackJid(member, jid),
+      mentionJid: jid
+    })
   }
   return rows
 }
@@ -48,6 +75,17 @@ function derangement(rows) {
   throw new Error('Não foi possível montar um sorteio válido.')
 }
 
+async function sendPrivate(sock, job, payload) {
+  const destinations = [...new Set([job.to, job.fallbackTo].filter(Boolean))]
+  for (const jid of destinations) {
+    try {
+      await sock.sendMessage(jid, payload)
+      return true
+    } catch {}
+  }
+  return false
+}
+
 module.exports = {
   name: 'amigosecreto',
   description: 'Sorteia e envia cada resultado no privado.',
@@ -62,21 +100,18 @@ module.exports = {
       if (!jobs) {
         if (pendingByGroup.size >= MAX_PENDING_DRAWS) return c.reply('Há muitos sorteios com mensagens privadas pendentes. Resolva as entregas anteriores antes de iniciar outro.')
 
-        const participants = groupParticipants(c.groupMembers, c.botNumber, c.columbina.user)
+        const participants = await groupParticipants(c.groupMembers, c.botNumber, c.columbina.user, c.columbina)
         if (participants.length < 2) return c.reply('Preciso de pelo menos 2 participantes, sem contar o bot.')
 
         const targets = derangement(participants)
-        jobs = participants.map((person, index) => ({ to: person.jid, target: targets[index].mentionJid }))
+        jobs = participants.map((person, index) => ({ to: person.jid, fallbackTo: person.fallbackJid, target: targets[index].mentionJid }))
       }
 
       const failed = []
       for (const job of jobs) {
         const text = '🎁 *Amigo secreto*\nVocê tirou: @' + job.target.split('@')[0] + '.\n\nGuarde o segredo até a revelação! ✨'
-        try {
-          await c.columbina.sendMessage(job.to, { text, mentions: [job.target] })
-        } catch {
-          failed.push(job)
-        }
+        const sent = await sendPrivate(c.columbina, job, { text, mentions: [job.target] })
+        if (!sent) failed.push(job)
       }
 
       if (failed.length) {
@@ -87,7 +122,7 @@ module.exports = {
 
       pendingByGroup.delete(c.from)
       if (retry) return c.reply('✅ Enviei no privado os resultados que estavam pendentes. Nenhum par foi alterado.')
-      return c.reply('✅ Amigo secreto sorteado! Enviei o resultado no privado para ' + jobs.length + ' participantes. O bot ficou fora do sorteio e ninguém tirou a si mesmo.')
+      return c.reply('✅ Sorteio criado! Solicitei o envio privado para ' + jobs.length + ' participantes. Se alguém não receber, peça para avisar o administrador antes de iniciar outra rodada.')
     } catch (error) {
       console.error('Amigo secreto: não foi possível concluir o sorteio.')
       return c.reply('Não consegui concluir o amigo secreto. Tente novamente em instantes.')

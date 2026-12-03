@@ -14,12 +14,12 @@ function person(number, lid = number + '01') {
   }
 }
 
-function context({ members, isGroup = true, isAdm = true, failFirstFor } = {}) {
+function context({ members, isGroup = true, isAdm = true, failOnceFor = [], pnForLid = {} } = {}) {
   const from = 'amigo-secreto-test-' + nextGroup++ + '@g.us'
   const attempts = []
   const sent = []
   const replies = []
-  let shouldFail = Boolean(failFirstFor)
+  const failures = new Set(failOnceFor)
   const ctx = {
     from,
     isGroup,
@@ -29,12 +29,10 @@ function context({ members, isGroup = true, isAdm = true, failFirstFor } = {}) {
     reply: async text => { replies.push(text) },
     columbina: {
       user: { id: '999@s.whatsapp.net', lid: '99901@lid' },
+      signalRepository: { lidMapping: { getPNForLID: async lid => pnForLid[lid] } },
       sendMessage: async (jid, payload) => {
         attempts.push({ jid, payload })
-        if (jid === failFirstFor && shouldFail) {
-          shouldFail = false
-          throw new Error('private message unavailable')
-        }
+        if (failures.delete(jid)) throw new Error('private message unavailable')
         sent.push({ jid, payload })
       }
     }
@@ -65,6 +63,35 @@ test('sorteia sem repetição, sem auto-sorteio e exclui o bot', async () => {
   for (const number of people) assert.ok(!run.replies[0].includes(number))
 })
 
+test('prefere o número telefônico e resolve LID quando necessário', async () => {
+  const members = [
+    { id: '11101@lid', lid: '11101@lid', phoneNumber: '111@s.whatsapp.net' },
+    { id: '22202@lid', lid: '22202@lid' },
+    person('333'),
+    person('999', '99901')
+  ]
+  const run = context({ members, pnForLid: { '22202@lid': '222@s.whatsapp.net' } })
+  await plugin.execute(run.ctx)
+
+  assert.equal(run.sent.length, 3)
+  assert.deepEqual(new Set(run.sent.map(message => message.jid)), new Set([
+    '111@s.whatsapp.net', '222@s.whatsapp.net', '333@s.whatsapp.net'
+  ]))
+})
+
+test('usa o LID alternativo se o envio ao número falhar', async () => {
+  const run = context({
+    members: membersWithBot(['111', '222', '333']),
+    failOnceFor: ['111@s.whatsapp.net']
+  })
+  await plugin.execute(run.ctx)
+
+  assert.equal(run.sent.length, 3)
+  assert.ok(run.attempts.some(attempt => attempt.jid === '111@s.whatsapp.net'))
+  assert.ok(run.attempts.some(attempt => attempt.jid === '11101@lid'))
+  assert.ok(run.replies[0].includes('Sorteio criado'))
+})
+
 test('restringe o comando a administradores do grupo', async () => {
   const run = context({ members: membersWithBot(['111', '222']), isAdm: false })
   await plugin.execute(run.ctx)
@@ -82,7 +109,10 @@ test('não inicia sorteio com menos de dois participantes sem o bot', async () =
 test('na falha privada, reenvia apenas pendências com o mesmo par', async () => {
   const people = ['111', '222', '333']
   const failedRecipient = '333@s.whatsapp.net'
-  const run = context({ members: membersWithBot(people), failFirstFor: failedRecipient })
+  const run = context({
+    members: membersWithBot(people),
+    failOnceFor: [failedRecipient, '33301@lid']
+  })
   await plugin.execute(run.ctx)
 
   const firstFailure = run.attempts.find(attempt => attempt.jid === failedRecipient)
