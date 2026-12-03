@@ -1,3 +1,4 @@
+import {brandSticker} from './sticker-brand.mjs'
 import {createInventoryGate} from './panel-inventory.mjs'
 import {isLiveMessage,suppressSignalKeyLogs} from './message-ingress.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
@@ -156,7 +157,7 @@ async function processarVideo(sock, m, jid, vigente, solicitacao) {
     const oggPath = path.join(pasta, 'audio.ogg')
     const webpPath = path.join(pasta, 'figurinha.webp')
     await gerarAudio(entrada, oggPath, segundos)
-    const webp = await gerarFigurinha(entrada, webpPath, segundos, LIMITE_FIGURINHA)
+    const webp = brandSticker(await gerarFigurinha(entrada, webpPath, segundos, LIMITE_FIGURINHA))
     const ogg = fs.readFileSync(oggPath)
     const segundosAudio = Math.max(1, Math.round(await duracao(oggPath)))
 
@@ -233,7 +234,11 @@ async function iniciar() {
   const sendOriginal = sock.sendMessage.bind(sock)
   const relayOriginal = sock.relayMessage.bind(sock)
   // Keep both connections alive, but allow replies only from the session assigned to each group.
-  sock.sendMessage = (...args) => responde(args[0]) ? sendOriginal(...args) : Promise.reject(Error('Sessao em silencio neste grupo'))
+  sock.sendMessage = async (jid, content, ...rest) => {
+    if(!responde(jid))throw Error('Sessao em silencio neste grupo')
+    if(Buffer.isBuffer(content?.sticker))content={...content,sticker:brandSticker(content.sticker)}
+    return sendOriginal(jid,content,...rest)
+  }
   sock.relayMessage = (...args) => responde(args[0]) ? relayOriginal(...args) : Promise.reject(Error('Sessao em silencio neste grupo'))
   salvar()
 
