@@ -1,3 +1,4 @@
+import {localDialogue,dialogueReference} from './ia-dialogues.mjs';
 import {predictIntent,selectActions,weatherQuery} from './ia-intents.mjs';
 import {botKnowledge} from './ia-knowledge.mjs';
 import fs from 'node:fs';
@@ -114,7 +115,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const playHelp = musicRequest && c.iaCommands?.some(cmd => cmd.name === 'play')
   ? 'Manda ' + c.prefix + 'play nome da música/mp3 e escolhe o resultado pelo número. Pode usar o link do YouTube no lugar do nome também.'
   : null;
- const quick=c.runAction?null:playHelp||identityReply(user)||greeting(user);
+ const quick=identityReply(user)||greeting(user)||localDialogue(user)||(!c.runAction?playHelp:null);
  if(!quick&&pending>=1)return c.reply('Estou respondendo outras conversas agora. Tente novamente em alguns segundos.');
  const date=day(now()),used=settings.day===date?settings.used:0;
  if(used>=maxDaily())return c.reply('O limite diário de respostas da IA foi atingido. Volte amanhã.');
@@ -164,6 +165,8 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  if(c.runAction && actions.length===0){
   messages[0].content='Você é Paneleiro em um grupo brasileiro. Quem conta algo da própria vida é a pessoa que escreveu. Sua resposta conversa diretamente com ela, em português brasileiro simples. Use o tempo, o nome e as preferências que ela mencionou. Exemplos de estilo: Pessoa: “perdi meu ônibus”. Paneleiro: “Putz. Quanto tempo falta pro próximo?” Pessoa: “uns dez minutos”. Paneleiro: “Então ainda dá pra avisar que você vai atrasar uns dez minutos.” Para dúvidas, explique com um exemplo concreto. Para informação atual que você não consegue verificar, diga isso. '+knowledge;
  }
+ // Examples are only style/context hints, never tool arguments or knowledge.
+ if(!actions.length&&!knowledge)messages[0].content+=dialogueReference(question,turns);
  let format;
  if(c.runAction && actions.length){
   const names=actions.map(action=>action.name);
@@ -215,3 +218,4 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  return {enabled,recordGroup,matches,canContinue,execute,clear};
 }
 export const ia=createAI();
+
