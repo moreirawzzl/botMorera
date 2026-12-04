@@ -110,19 +110,15 @@ async function downloadYouTube(ctx,item){
  if(!id||!/^[\w-]{11}$/.test(id))return ctx.reply('Link de vídeo inválido.')
  if(activeDownloads>=2)return ctx.reply('Conversor ocupado. Tente novamente em instantes.')
  activeDownloads++
- let dir,stage='consultar o vídeo no YouTube'
+ let dir,stage='baixar a mídia do YouTube'
  try {
   const url='https://www.youtube.com/watch?v='+id
-  const opts={timeout:60000,maxBuffer:8*1024*1024,windowsHide:true}
-  const {stdout}=await runDownloader(['--ignore-config','--no-playlist','--skip-download','--dump-single-json','--',url],opts)
-  const meta=JSON.parse(stdout)
-  if(meta.is_live||meta.live_status==='is_upcoming'||meta.live_status==='is_live')return ctx.reply('Esse vídeo está ao vivo ou ainda vai estrear. Escolha uma gravação disponível.')
   dir=fs.mkdtempSync(path.join(os.tmpdir(),'bot-paneleiro-musica-'))
   const video=item.format==='mp4'
-  stage='baixar a mídia do YouTube'
-  await ctx.reply('🎵 Preparando '+(video?'vídeo':'áudio')+': '+(meta.title||item.title))
-  await runDownloader(['--ignore-config','--no-playlist','--no-progress','--max-filesize','64M','-f',video?'best[ext=mp4][height<=480]/best[height<=480]':'bestaudio[ext=m4a]/bestaudio/best','-o',path.join(dir,'audio.%(ext)s'),'--',url],{...opts,timeout:120000})
+  await ctx.reply('🎵 Preparando '+(video?'vídeo':'áudio')+': '+item.title)
+  const {stdout}=await runDownloader(['--ignore-config','--no-playlist','--match-filters','!is_live & live_status!=?is_upcoming','--no-progress','--max-filesize','64M','-f',video?'best[ext=mp4][height<=480]/best[height<=480]':'bestaudio[ext=m4a]/bestaudio/best','-o',path.join(dir,'audio.%(ext)s'),'--',url],{timeout:120000,maxBuffer:8*1024*1024,windowsHide:true})
   const input=fs.readdirSync(dir).find(n=>/^audio\.[a-z0-9]+$/i.test(n)&&!/\.(part|ytdl)$/i.test(n))
+  if(!input && /does not pass filter|does not match filter/i.test(stdout))return ctx.reply('Escolha uma gravação. Esse vídeo está ao vivo ou ainda vai estrear.')
   if(!input)return ctx.reply('O YouTube não entregou um arquivo dentro do limite de 64 MB.')
   stage='converter a mídia'
   const {ffmpeg}=await import('../../../lib.mjs')
@@ -146,6 +142,13 @@ async function downloadYouTube(ctx,item){
  }catch(error){
   const details=String(error.stderr||'').split(/\r?\n/).findLast(line=>line.includes('ERROR:'))||error.code||String(error.message||error.name).split('\n')[0]
   console.error('[play]',stage,String(details).replace(/https?:\/\/\S+/g,'[url]').slice(0,360))
+  const diagnostic=String(error.stderr||error.message||'')
+  if(/sign in to confirm|confirm you.re not a bot|HTTP Error (403|429)/i.test(diagnostic))
+   return ctx.reply('O YouTube recusou o acesso desta hospedagem ao arquivo. A busca funcionou, mas o áudio não foi liberado.')
+  if(/private video|video unavailable|video is unavailable|members.only/i.test(diagnostic))
+   return ctx.reply('Esse vídeo está privado, indisponível ou restrito. Escolha outro resultado.')
+  if(['ENOENT','EACCES','ENOEXEC'].includes(error.code) && stage==='baixar a mídia do YouTube')
+   return ctx.reply('O servidor não conseguiu iniciar o downloader. O responsável pode conferir a linha [play] no console.')
   return ctx.reply('Não consegui '+stage+'. '+(stage==='enviar o arquivo ao WhatsApp'?'Tente o envio novamente.':'Você pode abrir a faixa aqui: '+item.url))
  }finally{activeDownloads--;if(dir)fs.rmSync(dir,{recursive:true,force:true})}
 }
