@@ -193,3 +193,37 @@ test('repeated invalid output produces conversational fallback, not an internal 
  assert.equal(calls,2);
  assert.match(x.sent.at(-1).text,/Me embananei/);
 });
+
+test('group currency typo routes to the real command, not exchange rates or hallucinated USD',async t=>{
+ const x=setup(t);
+ const currency={name:'moeda',aliases:['setmoeda','nomemoeda'],category:'admin',description:'Consulta ou altera o nome da moeda virtual do grupo.'};
+ const opts={prefix:'!',iaCommands:[currency],iaActions:[{name:'cotacao',description:'cotação de moeda'}],runAction:async()=>{assert.fail('currency help must not execute an action')}};
+ await x.ai.execute(x.context('on',null,opts));
+ x.ai.recordGroup(group,'x',Date.now(),'Guilherme','USD');
+ await x.ai.execute(x.context('como eu mudo a moeda do gruo msm?',x.sent[0].id,{...opts,iaContinuation:true}));
+ const answer=x.sent.at(-1).text;
+ assert.match(answer,/!moeda moedas/);
+ assert.match(answer,/!moeda reset/);
+ assert.match(answer,/preserva os saldos/);
+ assert.doesNotMatch(answer,/USD|cotação/);
+ assert.equal(x.calls.length,0);
+});
+test('command help follows actual availability and permission filters',async t=>{
+ const x=setup(t);
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('como eu troco a moeda do grupo?',null,{isDono:false,isAdm:false,iaCommands:[]}));
+ assert.match(x.sent.at(-1).text,/não está disponível/);
+ assert.equal(x.calls.length,0);
+ x.advance();
+ await x.ai.execute(x.context('como ativo antilink?',null,{iaCommands:[{name:'antilink',description:'Ativa proteção.'}],runAction:async()=>assert.fail('help is not execution')}));
+ assert.match(x.sent.at(-1).text,/\.antilink on/);
+ assert.equal(x.calls.length,0);
+});
+test('repetition guard retries rambling output but does not reject a concise normal reply',async t=>{
+ const {conversationArtifact}=await import('../ia-chat.mjs');
+ assert.ok(conversationArtifact(('eu acredito que o formato do grupo é o formato USD, ').repeat(6)));
+ assert.equal(conversationArtifact('KKKKKKK, essa foi boa!'),false);
+ const {groupCurrencyHelp}=await import('../ia-knowledge.mjs');
+ assert.ok(groupCurrencyHelp('como eu mudo a moeda do gruo msm?'));
+ assert.equal(groupCurrencyHelp('quanto vale a moeda estrangeira em euro?'),false);
+});
