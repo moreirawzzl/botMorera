@@ -59,7 +59,7 @@ async function youtube(q){
  }
  const base='https://www.googleapis.com/youtube/v3/'
  const u=new URL(base+(id?'videos':'search'))
- u.search=new URLSearchParams({key,part:id?'snippet,status':'snippet',...(id?{id}:{q,type:'video',maxResults:'5'})})
+ u.search=new URLSearchParams({key,part:'snippet',...(id?{id}:{q,type:'video',maxResults:'5'})})
  const r=await json(u)
  return (r.items||[]).slice(0,5).map(x=>({title:x.snippet.title,url:'https://www.youtube.com/watch?v='+(typeof x.id==='string'?x.id:x.id.videoId),service:'youtube'}))
 }
@@ -82,9 +82,6 @@ async function downloadYouTube(ctx,item){
   const opts={timeout:60000,maxBuffer:8*1024*1024,windowsHide:true}
   const {stdout}=await run(executable,['--ignore-config','--no-playlist','--skip-download','--dump-single-json','--',url],opts)
   const meta=JSON.parse(stdout)
-  let licensed=/creative commons|cc.by|public domain/i.test(meta.license||'')
-  if(!licensed&&process.env.YOUTUBE_API_KEY){const u=new URL('https://www.googleapis.com/youtube/v3/videos');u.search=new URLSearchParams({key:process.env.YOUTUBE_API_KEY,part:'status',id});const r=await json(u);licensed=r.items?.[0]?.status?.license==='creativeCommon'}
-  if(!licensed)return ctx.reply('🎵 '+item.title+'\n'+url+'\nNão encontrei licença de download aberta nos dados do vídeo.')
   if(meta.is_live||meta.live_status==='is_upcoming'||!Number.isFinite(meta.duration)||meta.duration<=0||meta.duration>360)return ctx.reply('Escolha um vídeo gravado de até 6 minutos.')
   dir=fs.mkdtempSync(path.join(os.tmpdir(),'bot-paneleiro-musica-'))
   const video=item.format==='mp4'
