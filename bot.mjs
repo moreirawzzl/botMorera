@@ -324,6 +324,7 @@ async function iniciar() {
       if(cloudAuthEnabled&&cloudRole!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
       panelConnection='online';panelStatus();
       console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
+      void ia.prepareModel().catch(()=>console.warn('[IA] Não foi possível preparar o modelo local.'));
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
       }
@@ -537,3 +538,4 @@ if (process.argv.includes('--limpar-pedidos')) {
 }
 
 startPlayerBridge();
+

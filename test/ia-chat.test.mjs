@@ -8,7 +8,7 @@ const group='123@g.us',other='456@g.us';
 function setup(t,{limit=100,available=true,request}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ia-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  let time=Date.now(),seq=0;const sent=[],calls=[];
- const ai=createAI({file:path.join(dir,'state.json'),now:()=>time,model:()=> 'qwen2.5:0.5b',limit:()=>String(limit),request:request|| (async(url,opts)=>{assert.ok(url.startsWith('http://127.0.0.1:11434/'));if(url.endsWith('/api/tags'))return {ok:available,json:async()=>({models:[{name:'qwen2.5:0.5b'}]})};calls.push(JSON.parse(opts.body));return {ok:true,json:async()=>({message:{content:'Resposta '+calls.length}})};})});
+ const ai=createAI({file:path.join(dir,'state.json'),now:()=>time,model:()=> 'qwen3:1.7b',limit:()=>String(limit),request:request|| (async(url,opts)=>{assert.ok(url.startsWith('http://127.0.0.1:11434/'));if(url.endsWith('/api/tags'))return {ok:available,json:async()=>({models:[{name:'qwen3:1.7b'}]})};calls.push(JSON.parse(opts.body));return {ok:true,json:async()=>({message:{content:'Resposta '+calls.length}})};})});
  const context=(text='',quoted=null,opts={})=>({from:group,prefix:'.',q:text,sender:'test',isDono:true,info:{message:{extendedTextMessage:{contextInfo:{stanzaId:quoted}}}},reply:async text=>{const id='r'+(++seq);sent.push({id,text});return {key:{id}};},...opts});
  return {ai,sent,calls,context,file:path.join(dir,'state.json'),advance:()=>time+=4000};
 }
@@ -23,7 +23,7 @@ test('ordinary reply text off does not change settings',async t=>{const x=setup(
 test('own account replies can continue but known bot outputs cannot loop',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));const id=x.sent[0].id;assert.equal(x.ai.canContinue(group,'human-message',id),true);assert.equal(x.ai.canContinue(group,id,id),false);assert.equal(x.ai.canContinue(other,'human-message',id),false);assert.equal(x.ai.canContinue(group,'human-message','unknown'),false);assert.match(x.sent[0].text,/Guardo até 200 mensagens/);});
 test('non-owner status hides implementation details',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('status',null,{isDono:false}));assert.equal(x.sent.at(-1).text,'🟢 IA ativada.');});
 
-test('simple greetings reply locally without model call and preserve reply linkage',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('oi!',x.sent[0].id,{iaContinuation:true}));assert.equal(x.calls.length,0);assert.match(x.sent.at(-1).text,/Tudo certo/);assert.equal(x.ai.matches(group,x.sent.at(-1).id),true);x.advance();await x.ai.execute(x.context('Qual é a capital do Brasil?',x.sent.at(-1).id,{iaContinuation:true}));assert.equal(x.calls.length,1);assert.equal(x.calls[0].keep_alive,'5m');assert.equal(x.calls[0].options.num_predict,160);assert.equal(x.calls[0].options.num_ctx,2048);assert.equal(x.calls[0].messages[1].content,'oi!');});
+test('simple greetings reply locally without model call and preserve reply linkage',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('oi!',x.sent[0].id,{iaContinuation:true}));assert.equal(x.calls.length,0);assert.match(x.sent.at(-1).text,/Tudo certo/);assert.equal(x.ai.matches(group,x.sent.at(-1).id),true);x.advance();await x.ai.execute(x.context('Qual é a capital do Brasil?',x.sent.at(-1).id,{iaContinuation:true}));assert.equal(x.calls.length,1);assert.equal(x.calls[0].keep_alive,'5m');assert.equal(x.calls[0].think,false);assert.equal(x.calls[0].options.num_predict,160);assert.equal(x.calls[0].options.num_ctx,2048);assert.equal(x.calls[0].messages[1].content,'oi!');});
 
 test('model gets relevant live commands, correct prefix and follow-up context',async t=>{
  const x=setup(t);
@@ -101,7 +101,7 @@ test('pedido livre, consulta contextual e continuação sem frases cadastradas',
  const decisions=[{action:'responder',text:'Qual detalhe você quer saber sobre Suzano?'},{action:'clima',text:'hoje | Suzano'}]
  let prompt
  const x=setup(t,{request:async(url,opts)=>{
-  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]})
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen3:1.7b'}]})
   prompt=JSON.parse(opts.body)
   const decision=decisions.shift(); return Response.json({message:{content:prompt.format?JSON.stringify(decision):decision.text}})
  }})
@@ -156,7 +156,7 @@ test('affection gets a casual reply without a new model conversation',async t=>{
 test('repairs the screenshot nonsensical answer when challenged',async t=>{
  let calls=0;
  const x=setup(t,{request:async(url,opts)=>{
-  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen3:1.7b'}]});
   calls++;
   return Response.json({message:{content:'Olá, eu sou Paneleiro, o bot que conta com a vida.'}});
  }});
@@ -170,7 +170,7 @@ test('repairs the screenshot nonsensical answer when challenged',async t=>{
 test('leaked corpus transcript is never sent; retry keeps real history and no template',async t=>{
  const calls=[];
  const x=setup(t,{request:async(url,opts)=>{
-  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen3:1.7b'}]});
   calls.push(JSON.parse(opts.body));
   return Response.json({message:{content:calls.length===1?'Aqui está a conversa contínua: {"pessoa":"oi","resposta":"como posso ajudar"}':'Putz, o que rolou?'}});
  }});
@@ -184,7 +184,7 @@ test('leaked corpus transcript is never sent; retry keeps real history and no te
 test('repeated invalid output produces conversational fallback, not an internal transcript',async t=>{
  let calls=0;
  const x=setup(t,{request:async(url)=>{
-  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen3:1.7b'}]});
   calls++;
   return Response.json({message:{content:'Pessoa: oi\nAssistente: ola'}});
  }});
@@ -247,7 +247,7 @@ test('screenshot service boilerplate is detected and regenerated',async t=>{
  assert.equal(conversationArtifact('Foi mal, eu errei a conta. O resultado certo é 24.'),false);
  let calls=0;
  const x=setup(t,{request:async url=>{
-  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen3:1.7b'}]});
   calls++;
   return Response.json({message:{content:calls===1?bad:'Não entendi essa parte, me explica melhor.'}});
  }});

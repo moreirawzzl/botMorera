@@ -33,7 +33,7 @@ test('real path includes style reference for dialogue, not tool requests; greeti
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  let time=Date.now(),calls=[],replies=[];
  const ai=createAI({file:path.join(dir,'state.json'),now:()=>time,request:async(url,o)=>{
-  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen3:1.7b'}]});
   const body=JSON.parse(o.body);calls.push(body);
   return Response.json({message:{content:body.format?'{"action":"responder","text":"Resposta."}':'Resposta.'}});
  }});
