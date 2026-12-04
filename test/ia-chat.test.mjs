@@ -55,3 +55,23 @@ test('casual conversation and retry stay on the original question', async t => {
  }
  assert.equal(x.calls.length,2);
 });
+
+test('direct commands keep each sender’s recent conversation within the group', async t => {
+ const x = setup(t);
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('Gosto de truco'));
+ await x.ai.execute(x.context('Gosto de filmes',null,{sender:'outra pessoa'}));
+ x.advance();
+ await x.ai.execute(x.context('Do que eu gosto?'));
+ const messages = x.calls.at(-1).messages;
+ assert.equal(messages[1].content, 'Gosto de truco');
+ assert.ok(messages.every(turn => !turn.content.includes('filmes')));
+});
+
+test('natural music request gets the installed play command with the group prefix', async t => {
+ const x = setup(t);
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('como baixo música do youtube?',null,{prefix:'!',iaCommands:[{name:'play'}]}));
+ assert.match(x.sent.at(-1).text,/!play nome da música\/mp3/);
+ assert.equal(x.calls.length,0);
+});
