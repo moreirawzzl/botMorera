@@ -2,6 +2,7 @@ const fs=require('node:fs'), path=require('node:path')
 const {execFile}=require('node:child_process')
 const {promisify}=require('node:util')
 const os=require('node:os')
+const {prepareSession,statusLabels,isLoginRefusal}=require('./youtube-session')
 const run=promisify(execFile)
 let activeDownloads=0
 const cache=path.resolve(__dirname,'../../database/musicas')
@@ -111,8 +112,8 @@ async function spotify(q){
    const r=await json(id?'https://api.spotify.com/v1/tracks/'+id:'https://api.spotify.com/v1/search?'+new URLSearchParams({q,type:'track',limit:'5'}),{headers})
    const tracks=(id?[r]:r.tracks?.items||[]).filter(x=>x?.name&&x.artists?.length&&x.external_urls?.spotify)
    if(tracks.length)return tracks.slice(0,5).map(x=>({title:x.name+' — '+x.artists.map(a=>a.name).join(', '),url:x.external_urls.spotify,preview:x.preview_url}))
-  }catch{console.warn('[spotify] Catálogo indisponível. Consultando a fonte alternativa.')}
- }
+  }catch(e){console.warn('[spotify] Catálogo oficial indisponível:',/^Serviço retornou HTTP \d{3}$/.test(e.message||'')?e.message:'falha na consulta','— usando busca alternativa do YouTube.')}
+ }else{console.warn('[spotify] Credenciais da API do Spotify não configuradas; usando fonte alternativa.')}
  if(!id)return youtube(q)
  const url='https://open.spotify.com/track/'+id
  const data=await json('https://open.spotify.com/oembed?'+new URLSearchParams({url}))
@@ -127,43 +128,27 @@ async function downloadYouTube(ctx,item){
  activeDownloads++
  const hostedSession='/home/container/privado/youtube-cookies.txt'
  const sessionFile=process.env.YTDLP_COOKIES_FILE || (fs.existsSync(hostedSession) ? hostedSession : null)
- let dir,stage='baixar a mídia do YouTube'
+ let dir,stage='baixar a mídia do YouTube',sessionStatus='missing'
  try {
   const url='https://www.youtube.com/watch?v='+id
   dir=fs.mkdtempSync(path.join(os.tmpdir(),'bot-paneleiro-musica-'))
   const video=item.format==='mp4'
   await ctx.reply('🎵 Preparando '+(video?'vídeo':'áudio')+': '+item.title)
-  const authentication=[]
-  let filter='!is_live & live_status!=?is_upcoming'
-  if(sessionFile){
-   const session=path.join(dir,'session.txt')
-   try{
-    // yt-dlp writes its cookie jar back. Isolate concurrent jobs and keep the source read-only.
-    const raw=fs.readFileSync(sessionFile)
-    const encoding=raw[0]===0xff && raw[1]===0xfe?'utf16le':'utf8'
-    const jar=raw.toString(encoding).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
-    if(!/^# (?:Netscape )?HTTP Cookie File(?:\n|$)/.test(jar))throw Error('formato')
-    fs.writeFileSync(session,jar,{mode:0o600,flag:'wx'})
-    authentication.push('--cookies',session)
-   }catch{
-    console.warn('[play] Sessão ilegível ou fora do formato Netscape. Tentando acesso público.')
-   }
-   filter+=' & availability=public'
-  }
+  const session=prepareSession(sessionFile,dir)
+  sessionStatus=session.status
+  console.log('[play]',statusLabels[sessionStatus])
+  const authentication=session.args
+  const filter='!is_live & live_status!=?is_upcoming'+(sessionFile?' & availability=public':'')
   // O bot converte o arquivo para o WhatsApp. Prefira uma faixa direta e evite
   // que o yt-dlp tente corrigir o contêiner com outro FFmpeg antes dessa etapa.
   const format=video
    ? 'best[ext=mp4][height<=480][protocol=https]/best[ext=mp4][height<=480]/best[height<=480]'
    : 'bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]/bestaudio[ext=m4a]/bestaudio/best'
   const download=(credentials)=>runDownloader(['--ignore-config','--no-playlist',...credentials,'--match-filters',filter,'--no-progress','--fixup','never','--max-filesize','64M','-f',format,'-o',path.join(dir,'audio.%(ext)s'),'--',url],{timeout:120000,maxBuffer:8*1024*1024,windowsHide:true})
-  let result
-  try{result=await download(authentication)}
-  catch(error){
-   if(!authentication.length || !/cookies?|sign in to confirm|HTTP Error 403/i.test(error.stderr||''))throw error
-   console.warn('[play] Sessão recusada. Tentando a mesma gravação em acesso público.')
-   result=await download([])
-  }
-  const {stdout}=result
+  // Do not retry without credentials after a refusal: it hides the first
+  // failure and increases requests to a service that has denied access.
+  const {stdout,stderr}=await download(authentication)
+  if(isLoginRefusal(String(stderr||'')))console.warn('[play] O YouTube informou um problema de autenticação durante a consulta.')
   const input=fs.readdirSync(dir).find(n=>/^audio\.[a-z0-9]+$/i.test(n)&&!/\.(part|ytdl)$/i.test(n))
   if(!input && /does not pass filter|does not match filter/i.test(stdout))return ctx.reply('Escolha uma gravação pública disponível no YouTube.')
   if(!input)return ctx.reply('O YouTube não entregou um arquivo dentro do limite de 64 MB.')
@@ -190,13 +175,13 @@ async function downloadYouTube(ctx,item){
   const details=String(error.stderr||'').split(/\r?\n/).findLast(line=>line.includes('ERROR:'))||error.code||String(error.message||error.name).split('\n')[0]
   console.error('[play]',stage,String(details).replace(/https?:\/\/\S+/g,'[url]').slice(0,360))
   const diagnostic=String(error.stderr||error.message||'')
-  if(/sign in to confirm|confirm you.re not a bot/i.test(diagnostic)){
-   console.error('[play]',sessionFile?'O YouTube pediu login mesmo com a sessão configurada.':'Login solicitado. Configure YTDLP_COOKIES_FILE na hospedagem.')
-   return ctx.reply('O YouTube pediu login ao serviço de música. O responsável pelo bot precisa verificar a sessão.')
+  if(isLoginRefusal(diagnostic)){
+   console.error('[play]',sessionStatus==='ready'?'O YouTube recusou a autenticação apesar de carregar os cookies.':statusLabels[sessionStatus])
+   return ctx.reply('O YouTube não autorizou o áudio nesta hospedagem. Abra a gravação aqui: '+item.url)
   }
   if(/HTTP Error 429/i.test(diagnostic))return ctx.reply('O YouTube limitou os pedidos por enquanto. Tente mais tarde.')
   if(/HTTP Error 403/i.test(diagnostic))
-   return ctx.reply('O YouTube recusou o acesso desta hospedagem ao arquivo. A busca funcionou, mas o áudio não foi liberado.')
+   return ctx.reply('O YouTube recusou o acesso desta hospedagem ao arquivo. Abra a gravação aqui: '+item.url)
   if(/private video|video unavailable|video is unavailable|members.only/i.test(diagnostic))
    return ctx.reply('Esse vídeo está privado, indisponível ou restrito. Escolha outro resultado.')
   if(['ENOENT','EACCES','ENOEXEC'].includes(error.code) && stage==='baixar a mídia do YouTube')

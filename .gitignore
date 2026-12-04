@@ -7,3 +7,5 @@ auth/
 hiyuki/database/*
 !hiyuki/database/config.json
 hiyuki/arquivos/json/*
+privado/
+youtube-cookies.txt
