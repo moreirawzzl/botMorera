@@ -10,7 +10,7 @@ function setup(t,{limit=100,available=true,request}={}){
  let time=Date.now(),seq=0;const sent=[],calls=[];
  const ai=createAI({file:path.join(dir,'state.json'),now:()=>time,model:()=> 'qwen2.5:0.5b',limit:()=>String(limit),request:request|| (async(url,opts)=>{assert.ok(url.startsWith('http://127.0.0.1:11434/'));if(url.endsWith('/api/tags'))return {ok:available,json:async()=>({models:[{name:'qwen2.5:0.5b'}]})};calls.push(JSON.parse(opts.body));return {ok:true,json:async()=>({message:{content:'Resposta '+calls.length}})};})});
  const context=(text='',quoted=null,opts={})=>({from:group,prefix:'.',q:text,sender:'test',isDono:true,info:{message:{extendedTextMessage:{contextInfo:{stanzaId:quoted}}}},reply:async text=>{const id='r'+(++seq);sent.push({id,text});return {key:{id}};},...opts});
- return {ai,sent,calls,context,advance:()=>time+=4000};
+ return {ai,sent,calls,context,file:path.join(dir,'state.json'),advance:()=>time+=4000};
 }
 test('off by default, owner enables and reply id is isolated to group',async t=>{const x=setup(t);assert.equal(x.ai.enabled(group),false);await x.ai.execute(x.context('on'));assert.equal(x.ai.matches(group,x.sent[0].id),true);assert.equal(x.ai.matches(other,x.sent[0].id),false);assert.equal(x.calls.length,0);});
 test('reply keeps prior turns and only known ids match',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('Meu nome é João',x.sent[0].id,{iaContinuation:true}));x.advance();await x.ai.execute(x.context('Qual meu nome?',x.sent[1].id,{iaContinuation:true}));assert.deepEqual(x.calls[1].messages.map(x=>x.role),['system','user','assistant','user']);assert.equal(x.calls[1].messages[1].content,'Meu nome é João');assert.equal(x.calls[1].stream,false);assert.equal(x.ai.matches(group,'unknown'),false);});
@@ -20,7 +20,7 @@ test('unavailable Ollama prevents enabling',async t=>{const x=setup(t,{available
 test('daily request limit applied before provider call',async t=>{const x=setup(t,{limit:1});await x.ai.execute(x.context('on'));await x.ai.execute(x.context('primeira'));x.advance();await x.ai.execute(x.context('segunda'));assert.equal(x.calls.length,1);assert.match(x.sent.at(-1).text,/limite diário/);});
 test('ordinary reply text off does not change settings',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('off',x.sent[0].id,{iaContinuation:true}));assert.equal(x.ai.enabled(group),true);assert.equal(x.calls.length,1);});
 
-test('own account replies can continue but known bot outputs cannot loop',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));const id=x.sent[0].id;assert.equal(x.ai.canContinue(group,'human-message',id),true);assert.equal(x.ai.canContinue(group,id,id),false);assert.equal(x.ai.canContinue(other,'human-message',id),false);assert.equal(x.ai.canContinue(group,'human-message','unknown'),false);assert.equal(x.sent[0].text,'🟢 IA ativada! Responda a esta mensagem para conversar comigo.');});
+test('own account replies can continue but known bot outputs cannot loop',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));const id=x.sent[0].id;assert.equal(x.ai.canContinue(group,'human-message',id),true);assert.equal(x.ai.canContinue(group,id,id),false);assert.equal(x.ai.canContinue(other,'human-message',id),false);assert.equal(x.ai.canContinue(group,'human-message','unknown'),false);assert.match(x.sent[0].text,/Guardo até 200 mensagens/);});
 test('non-owner status hides implementation details',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('status',null,{isDono:false}));assert.equal(x.sent.at(-1).text,'🟢 IA ativada.');});
 
 test('simple greetings reply locally without model call and preserve reply linkage',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('oi!',x.sent[0].id,{iaContinuation:true}));assert.equal(x.calls.length,0);assert.match(x.sent.at(-1).text,/Tudo certo/);assert.equal(x.ai.matches(group,x.sent.at(-1).id),true);x.advance();await x.ai.execute(x.context('Qual é a capital do Brasil?',x.sent.at(-1).id,{iaContinuation:true}));assert.equal(x.calls.length,1);assert.equal(x.calls[0].keep_alive,'5m');assert.equal(x.calls[0].options.num_predict,160);assert.equal(x.calls[0].options.num_ctx,2048);assert.equal(x.calls[0].messages[1].content,'oi!');});
@@ -74,4 +74,25 @@ test('natural music request gets the installed play command with the group prefi
  await x.ai.execute(x.context('como baixo música do youtube?',null,{prefix:'!',iaCommands:[{name:'play'}]}));
  assert.match(x.sent.at(-1).text,/!play nome da música\/mp3/);
  assert.equal(x.calls.length,0);
+});
+
+test('group context survives restart, deduplicates sync, and respects clear', async t => {
+ const x = setup(t);
+ await x.ai.execute(x.context('on'));
+ const time = Date.now() - 10000;
+ x.ai.recordGroup(group,'one',time,'Ana','Truco sábado');
+ x.ai.recordGroup(group,'one',time,'Ana','Truco sábado');
+ x.ai.recordGroup(other,'two',time,'Bia','Outro grupo');
+ const calls = [];
+ const restarted = createAI({file:x.file,request:async (_,opts) => {
+  calls.push(JSON.parse(opts.body));
+  return {ok:true,json:async()=>({message:{content:'Beleza.'}})};
+ }});
+ await restarted.execute(x.context('O que combinaram?'));
+ assert.equal(calls[0].messages.at(-1).content.match(/Truco sábado/g)?.length,1);
+ assert.doesNotMatch(calls[0].messages.at(-1).content,/Outro grupo/);
+ await restarted.execute(x.context('limpar'));
+ restarted.recordGroup(group,'one',time,'Ana','Truco sábado');
+ await restarted.execute(x.context('O que combinaram?',null,{sender:'outro'}));
+ assert.equal(calls[1].messages.at(-1).content,'O que combinaram?');
 });

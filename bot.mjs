@@ -245,7 +245,7 @@ async function iniciar() {
   sock.relayMessage = (...args) => responde(args[0]) ? relayOriginal(...args) : Promise.reject(Error('Sessao em silencio neste grupo'))
   salvar()
 
-  function enfileirar(chave) {
+  function enfileirar(chave, finishReaction) {
     fila = fila.then(async () => {
       const pedido = registro.pedidos[chave]
       if(pedido&&!pedido.jid?.endsWith('@g.us'))return;
@@ -286,7 +286,7 @@ async function iniciar() {
       if (!vigente()) return
       registro.pedidos[chave] = null
       salvar()
-    }).catch(e => console.log('Pedido pendente:', e.message))
+    }).catch(e => console.log('Pedido pendente:', e.message)).finally(finishReaction)
   }
 
   sock.ev.on('creds.update', () => Promise.resolve(saveCreds()).catch(()=>{console.error('Não foi possível salvar credenciais');if(cloudAuthEnabled)process.exit(1)}))
@@ -346,14 +346,11 @@ async function iniciar() {
   const recentes = new Set()
   const privateNotices = new Map()
   // Confirm receipt once, only for live commands; reaction failure must not block execution.
-  const reacted = new Set()
   function reactCommand(m) {
     const jid = m.key.remoteJid
-    const id = jid + '/' + m.key.id
-    if (ativo !== sock || !responde(jid) || reacted.has(id)) return
-    reacted.add(id)
-    if (reacted.size > 4096) reacted.delete(reacted.values().next().value)
-    void Promise.resolve().then(() => sock.sendMessage(jid, { react: { text: '⚡', key: m.key } })).catch(() => {})
+    const react = text => sock.sendMessage(jid, {react:{text,key:m.key}}).catch(() => {})
+    const started = react('🤔')
+    return () => started.then(() => react(''))
   }
   async function receber(messages, historico, eventType) {
     debugMessage('lote recebido',`quantidade=${messages.length} tipo=${eventType} historico=${historico}`);
@@ -366,7 +363,7 @@ async function iniciar() {
       const timestampRecente = Number.isFinite(horario) && horario >= agora - 45 && horario <= agora + 5
       const notifyAtual = eventType !== 'notify' || (timestampRecente && Number.isFinite(conectadoEm) && horario > conectadoEm)
       const aoVivo=!historico&&notifyAtual&&isLiveMessage(eventType,horario,conectadoEm,agora);
-      if (historico && !(horario >= registro.desde)) continue
+      if (historico && !(horario >= registro.desde) && !ia.enabled(m.key.remoteJid)) continue
       if(!aoVivo&&!historico){debugMessage('evento antigo ignorado','tipo='+eventType);continue;}
       if(aoVivo&&eventType==='append')debugMessage('append recente aceito como mensagem ao vivo');
 
@@ -391,6 +388,13 @@ async function iniciar() {
         queueRanking(m)
       }
       const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
+      if (!restricted && ia.enabled(jid) && !panelDenied(jid) && !m.key.fromMe &&
+          comando && !comando.startsWith(prefixo(jid)) && (m.message.conversation || m.message.extendedTextMessage?.text) &&
+          !m.message.extendedTextMessage?.contextInfo?.expiration) {
+        try { ia.recordGroup(jid,m.key.id,horario*1000,m.pushName,comando) }
+        catch (error) { console.error('IA: falha ao guardar conversa',error.code || error.name) }
+      }
+      if (historico && !(horario >= registro.desde)) continue
       if(/^\.(andrade|moreira|ambos)$/i.test(comando)){
         if(!restricted&&aoVivo&&!historico)await sock.sendMessage(jid,{text:'O Bot Paneleiro agora usa uma única conta; a troca de sessão por grupo foi desativada.'},{quoted:m})
         continue
@@ -415,10 +419,11 @@ async function iniciar() {
         if(restricted||panelDenied(jid)||recentes.has(key))continue;
         recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);
         debugMessage('resposta direta à IA');
+        const finishReaction=reactCommand(m);
         const start=Date.now();let failed=false;
         try{await comandoBase(sock,{...m,message:conteudo},prefixo(jid)+'ia '+comando,limparPedidos,false,true);}
         catch(e){failed=true;console.error('IA:',e.message);}
-        finally{recordOperation('ia',Date.now()-start,failed);panelSend({type:'panel-command',jid,ms:Date.now()-start,heavy:false});}
+        finally{void finishReaction();recordOperation('ia',Date.now()-start,failed);panelSend({type:'panel-command',jid,ms:Date.now()-start,heavy:false});}
         continue;
       }
       if (!comando) continue
@@ -429,7 +434,9 @@ async function iniciar() {
         if(recentes.has(chave))continue;
         recentes.add(chave);if(recentes.size>4096)recentes.delete(recentes.values().next().value);
         if(restricted){if(emGrupo)await sock.sendMessage(jid,{delete:m.key}).catch(()=>{});continue;}
-        reactCommand(m);await linkPlayer(sock,m,comando,donoPrincipal);continue;
+        const finishReaction=reactCommand(m);
+        try { await linkPlayer(sock,m,comando,donoPrincipal) } finally { void finishReaction() }
+        continue;
       }
       if(restricted){debugMessage('ignorado: usuário restrito');continue;}
 
@@ -446,8 +453,8 @@ async function iniciar() {
         if (aoVivo && ehComando && !recentes.has(chave)) {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
-          if(!historico&&commandName)reactCommand(m)
-          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos);debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
+          const finishReaction=commandName ? reactCommand(m) : null
+          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos);debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{void finishReaction?.();recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }
@@ -456,7 +463,6 @@ async function iniciar() {
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
       if(emGrupo){const access=await memberCheck(sock,m,'figaudio');if(!access.allowed){if(aoVivo&&!access.duplicate)await responderTexto(sock,jid,access.reason,m).catch(()=>{});continue;}}
-      if(aoVivo&&!historico)reactCommand(m)
       console.log('Comando '+prefix+'figaudio recebido.')
       if(emGrupo&&aoVivo)panelSend({type:'panel-command',jid,ms:0,heavy:true});
 
@@ -480,7 +486,7 @@ async function iniciar() {
         video: video && Buffer.from(Baileys.proto.WebMessageInfo.encode(video).finish()).toString('base64')
       }
       salvar()
-      if (ativo === sock) enfileirar(chave)
+      if (ativo === sock) enfileirar(chave, reactCommand(m))
       }catch(e){console.error('Falha ao processar mensagem:',e.message);}
     }
   }

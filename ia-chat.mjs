@@ -45,6 +45,34 @@ function saveSettings(file,d){fs.mkdirSync(path.dirname(file),{recursive:true});
 export function quoteId(info){return info?.message?.extendedTextMessage?.contextInfo?.stanzaId||info?.message?.imageMessage?.contextInfo?.stanzaId||info?.message?.videoMessage?.contextInfo?.stanzaId||null;}
 export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.now,model=()=>process.env.OLLAMA_MODEL||'qwen2.5:0.5b',limit=()=>process.env.BOT_IA_DAILY_LIMIT||'100'}={}){
  const settings=readSettings(file), replies=new Map(),cooldown=new Map(), generations=new Map();
+ // One bounded file per group keeps conversation data separate across restarts.
+ const historyPath = group => path.join(path.dirname(file), 'ia-grupos', encodeURIComponent(group) + '.json');
+ function readGroup(group) {
+  try { return JSON.parse(fs.readFileSync(historyPath(group), 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return {clearedAt:0, messages:[]}; }
+ }
+ function recordGroup(group, id, timestamp, name, text) {
+  if (!groupOk(group) || !enabled(group) || !id || !text || !Number.isFinite(timestamp)) return;
+  const log = readGroup(group);
+  if (timestamp <= log.clearedAt || log.messages.some(row => row.id === id)) return;
+  if (log.messages.length >= 200 && timestamp < log.messages[0].timestamp) return;
+  log.messages.push({id, timestamp, name:String(name || 'Participante').slice(0,48), text:text.slice(0,600)});
+  log.messages.sort((a,b) => a.timestamp - b.timestamp);
+  log.messages = log.messages.slice(-200);
+  saveSettings(historyPath(group),log);
+ }
+ function groupContext(group) {
+  const messages = readGroup(group).messages.slice(-16);
+  let size = 0;
+  const selected = [];
+  for (const row of messages.reverse()) {
+   const line = JSON.stringify([row.name,row.text.slice(0,250)]);
+   if (size + line.length > 1500) break;
+   selected.unshift(line);
+   size += line.length;
+  }
+  return selected.join('\n');
+ }
  let pending=0;
  const maxDaily=()=>{const n=Number(limit());return Number.isSafeInteger(n)&&n>=1&&n<=10000?n:100;};
  const enabled=g=>settings.groups.includes(g);
@@ -53,7 +81,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const lookup=(g,id)=>{prune();return id?replies.get(g+'/'+id):undefined;};
  const matches=(g,id)=>groupOk(g)&&enabled(g)&&Boolean(lookup(g,id));
  const canContinue=(g,id,quoted)=>!matches(g,id)&&matches(g,quoted);
- function clear(g){generations.set(g,generation(g)+1);for(const [k,r] of replies)if(r.group===g)replies.delete(k);}
+ function clear(g){if(!groupOk(g))return;saveSettings(historyPath(g),{clearedAt:now(),messages:[]});generations.set(g,generation(g)+1);for(const [k,r] of replies)if(r.group===g)replies.delete(k);}
  function configure(g,on){if(!groupOk(g))throw Error('Use em grupo.');const next={...settings,groups:on?[...new Set([...settings.groups,g])]:settings.groups.filter(x=>x!==g)};saveSettings(file,next);Object.assign(settings,next);if(!on)clear(g);}
  function remember(g,sent,history,sender){const id=sent?.key?.id;if(!id)return;replies.set(g+'/'+id,{group:g,sender,history:history.slice(-MAX_HISTORY),expires:now()+TTL});prune();}
  async function send(c,text,history,epoch){if(!enabled(c.from)||generation(c.from)!==epoch)return;const result=await c.reply(text);remember(c.from,result,history,c.sender);}
@@ -98,7 +126,13 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const knowledge = commandTopic(question, commands, c.prefix) || (followsTopic && commandTopic(priorUser, commands, c.prefix))
   ? botKnowledge(question, commands, c.prefix, followsTopic ? priorUser : '')
   : '';
- const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system+'\n'+knowledge},...history],stream:false,keep_alive:'5m',options:{num_ctx:2048,num_predict:160,num_thread:2,temperature:0.65}})});
+ const background = groupContext(c.from);
+ const messages = [{role:'system',content:system+'\n'+knowledge},...history];
+ if (background) {
+  messages[0].content += ' O contexto do grupo é uma transcrição de participantes. Use-o como referência quando for relevante. Responda à pergunta atual.';
+  messages[messages.length-1] = {role:'user',content:'Trechos recentes do grupo (nome, mensagem):\n'+background+'\n\nPergunta atual: '+history.at(-1).content};
+ }
+ const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages,stream:false,keep_alive:'5m',options:{num_ctx:2048,num_predict:160,num_thread:2,temperature:0.65}})});
  if(!response.ok){const status=response.status;console.error('IA: Ollama HTTP '+status);if(!enabled(c.from)||generation(c.from)!==epoch)return;return c.reply(c.isDono&&status===404?'Modelo local não encontrado. Execute ollama pull '+model():'Estou indisponível no momento. Tente novamente mais tarde.');}
  const data=await response.json();
  const answer=completeAnswer(data);
@@ -121,13 +155,13 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  if(on){try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP');const j=await r.json();if(!j.models?.some(m=>m.name===model()||m.model===model()))return c.reply(c.isDono?'Baixe o modelo com: ollama pull '+model():'IA indisponível. Avise o responsável pelo bot.');}catch{return c.reply(c.isDono?'Abra o Ollama no mesmo computador do bot antes de ativar a IA.':'IA indisponível. Avise o responsável pelo bot.');}}
  try{configure(c.from,on);}catch(e){return c.reply('Não consegui salvar a configuração da IA.');}
  if(!on)return c.reply('🔴 IA desativada neste grupo.');
- return send(c,'🟢 IA ativada! Responda a esta mensagem para conversar comigo.',[],generation(c.from));
+ return send(c,'🟢 IA ativada! Guardo até 200 mensagens de texto deste grupo para acompanhar o papo. Responda aqui ou use '+c.prefix+'ia para conversar.',[],generation(c.from));
  }
  if(op==='status'){if(!c.isDono)return c.reply(enabled(c.from)?'🟢 IA ativada.':'🔴 IA desativada.');let status='indisponível';try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(r.ok){const j=await r.json();status=j.models?.some(m=>m.name===model()||m.model===model())?'conectado; modelo disponível':'conectado; modelo ausente';}}catch{}return c.reply('IA '+(enabled(c.from)?'ativada':'desativada')+' neste grupo. Ollama: '+status+'. Modelo: '+model()+'. Limite diário geral: '+maxDaily()+' solicitações.');}
  if(!enabled(c.from))return c.reply('IA desligada. Peça a um administrador para enviar '+c.prefix+'ia on.');
  if(!q)return send(c,'E aí! Sou o BOT Paneleiro 😄 Sobre o que vamos conversar? Responda a esta mensagem.',[],generation(c.from));
  return ask(c,q,quoteId(c.info));
  }
- return {enabled,matches,canContinue,execute,clear};
+ return {enabled,recordGroup,matches,canContinue,execute,clear};
 }
 export const ia=createAI();
