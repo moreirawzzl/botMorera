@@ -95,7 +95,7 @@ async function alternateFipe(code){
   const rows=results.filter(result=>result.status==='fulfilled' && result.value?.price).map(result=>result.value)
   if(!rows.length)throw results.find(result=>result.status==='rejected')?.reason||new ApiError('Nenhum preço disponível agora.')
   const partial=rows.length<results.length?'\nAlguns anos estão temporariamente indisponíveis.':''
-  return lines(rows,v=>safeText(v.brand)+' '+safeText(v.model)+' · '+safeText(v.modelYear)+' '+safeText(v.fuel)+'\n'+safeText(v.price)+' · '+safeText(v.referenceMonth),6)+partial
+  return lines(rows,v=>safeText(v.brand)+' '+safeText(v.model)+' · '+(String(v.modelYear)==='32000'?'Zero km':safeText(v.modelYear))+' '+safeText(v.fuel)+'\n'+safeText(v.price)+' · '+safeText(v.referenceMonth),6)+partial
  }
  throw new ApiError('Código FIPE não encontrado.')
 }
