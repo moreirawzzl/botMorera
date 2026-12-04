@@ -42,3 +42,18 @@ test('tradução mantém o caminho do servidor sem duplicar /translate',async t=
   assert.equal(await translate('oi','pt','en'),'hello')
  }
 })
+
+test('FIPE procura a moto e entrega os anos disponíveis após falha parcial',async t=>{
+ t.mock.method(globalThis,'fetch',async u=>{
+  if(u.hostname==='brasilapi.com.br')return new Response(null,{status:500})
+  assert.equal(u.hostname,'fipe.api.br')
+  const path='/api/v2/motorcycles/811139-1/years'
+  if(u.pathname===path)return Response.json([{code:'2024-1'},{code:'2025-1'}])
+  if(u.pathname===path+'/2024-1')throw Error('timeout')
+  assert.equal(u.pathname,path+'/2025-1')
+  return Response.json({brand:'HONDA',model:'CG 160 START',modelYear:2025,price:'R$ 17.840,00'})
+ })
+ const reply=await api.plugin('fipe').execute({q:'811139-1',reply:x=>x})
+ assert.match(reply,/CG 160 START · 2025/)
+ assert.match(reply,/Alguns anos/)
+})

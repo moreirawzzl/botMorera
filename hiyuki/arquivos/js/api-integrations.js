@@ -10,7 +10,7 @@ const enc=encodeURIComponent
 function need(v,msg){if(!v)throw new ApiError(msg);return v}
 function input(q,max=100){q=String(q||'').trim();if(!q||q.length>max)throw new ApiError('Informe uma consulta de até '+max+' caracteres.');return q}
 const digits=q=>String(q||'').replace(/\D/g,'')
-const origins={espn:'https://site.api.espn.com',fipe:'https://fipe.parallelum.com.br',tracking:'https://api.pacotevicio.dev',brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br',ibge:'https://servicodados.ibge.gov.br'}
+const origins={espn:'https://site.api.espn.com',fipe:'https://fipe.api.br',tracking:'https://api.pacotevicio.dev',brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br',ibge:'https://servicodados.ibge.gov.br'}
 const budget={tracking:5,football:9,github:25,sptrans:15,ibge:12,food:30,books:20,tv:18,brasil:30,games:12,wiki:20,npm:20,vercel:15}
 function metric(provider){if(!stats.has(provider))stats.set(provider,{calls:0,ok:0,errors:0,hits:0,last:null});return stats.get(provider)}
 async function bounded(res){
@@ -84,14 +84,18 @@ async function espnFootball(name){
  },15)
 }
 async function alternateFipe(code){
- for(const type of ['cars','motorcycles','trucks']){
+ const types=code.startsWith('8')?['motorcycles','cars','trucks']:['cars','trucks','motorcycles']
+ for(const type of types){
   const path='/api/v2/'+type+'/'+code+'/years'
   let years
   try{years=await call('fipe',path,{ttl:86400000})}
   catch(e){if(e.status===404)continue;throw e}
   if(!Array.isArray(years)||!years.length)continue
-  const rows=await Promise.all(years.slice(0,6).map(year=>call('fipe',path+'/'+enc(year.code),{ttl:86400000})))
-  return lines(rows,v=>safeText(v.brand)+' '+safeText(v.model)+' · '+safeText(v.modelYear)+' '+safeText(v.fuel)+'\n'+safeText(v.price)+' · '+safeText(v.referenceMonth),6)
+  const results=await Promise.allSettled(years.slice(0,6).map(year=>call('fipe',path+'/'+enc(year.code),{ttl:86400000})))
+  const rows=results.filter(result=>result.status==='fulfilled' && result.value?.price).map(result=>result.value)
+  if(!rows.length)throw results.find(result=>result.status==='rejected')?.reason||new ApiError('Nenhum preço disponível agora.')
+  const partial=rows.length<results.length?'\nAlguns anos estão temporariamente indisponíveis.':''
+  return lines(rows,v=>safeText(v.brand)+' '+safeText(v.model)+' · '+safeText(v.modelYear)+' '+safeText(v.fuel)+'\n'+safeText(v.price)+' · '+safeText(v.referenceMonth),6)+partial
  }
  throw new ApiError('Código FIPE não encontrado.')
 }
