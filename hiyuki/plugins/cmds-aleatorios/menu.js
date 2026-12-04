@@ -7,9 +7,9 @@ const labels = {
  downloads:'📥 DOWNLOADS', efeitos:'✨ EFEITOS', midias:'📷 MÍDIAS', rpg:'⚔️ RPG', menu:'📋 OUTROS MENUS'
 }
 const fig = new Set(['fig','sticker','s','figaudio','figfrase','togif','toimg','figu','figurinha','colecaofig','quote','frase'])
-const musicas = new Set(['play','mp4','spotify','letra'])
+const musicas = new Set(['play','mp4','spotify','letra','shazam'])
 const utilidades = new Set(['ping','cep','cotacao','clima','lembrete','traduzir','qrcode','pdf','zip','extrairpdf','lerqrcode','traduziraudio','resumiraudio','pesquisar','transcrever','resumo','noticias','dicionario','ddd','versao'])
-const jogos = new Set(['apostarauravelha','velha','ranking','pontos','jogodavelha','addpontos','tirarpontos','corno','rankcorno','tribunal','missao','conquistas'])
+const jogos = new Set(['apostarauravelha','velha','ranking','pontos','jogodavelha','addpontos','tirarpontos','corno','rankcorno','tribunal','missao','conquistas','adivinhepersonagem','desenho','adotarpet','meupet','alimentarpet','aguapet','banhopet','brincarpet'])
 const ordem = Object.keys(labels)
 const descriptions = {
   ping:'Mede o tempo de resposta, recorde, média e memória do bot.',
