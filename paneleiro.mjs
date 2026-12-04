@@ -1,4 +1,5 @@
 import {selfTarget} from './self-target.mjs'
+import {sendCommandReaction} from './command-reactions.mjs'
 import {unknownReply} from './command-suggestions.mjs'
 import {ia} from './ia-chat.mjs'
 import {welcomeStore,welcomeMessage,deliverWelcome} from './welcome-service.mjs'
@@ -226,7 +227,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   }
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, donosJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
-    reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}), isGroupDelegate }
+    reagir:text => sendCommandReaction(sock,info.key,text), isGroupDelegate }
   if (canonical === 'ia') {
     const adminOnly = new Set(Object.entries(custom.permissions || {}).filter(([,role]) => role === 'admins').map(([name]) => canonicalName(name)));
     ctx.iaCommands = manager.ObterTodosComandos().filter(cmd =>
