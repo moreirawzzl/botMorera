@@ -103,7 +103,7 @@ test('pedido livre, consulta contextual e continuação sem frases cadastradas',
  const x=setup(t,{request:async(url,opts)=>{
   if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]})
   prompt=JSON.parse(opts.body)
-  return Response.json({message:{content:JSON.stringify(decisions.shift())}})
+  const decision=decisions.shift(); return Response.json({message:{content:prompt.format?JSON.stringify(decision):decision.text}})
  }})
  await x.ai.execute(x.context('on'))
  const options={iaContinuation:'addressed',iaActions:[{name:'clima',description:'previsão'}],runAction:async(name,args,reply)=>{
@@ -117,4 +117,30 @@ test('pedido livre, consulta contextual e continuação sem frases cadastradas',
  assert.deepEqual(prompt.format.properties.action.enum,['responder','clima'])
  assert.equal(x.sent.at(-1).text,'Previsão consultada')
  assert.ok(x.ai.matches(group,x.sent.at(-1).id))
+})
+
+test('retoma conversa após reinício e esquece ao limpar o grupo',async t=>{
+ const x=setup(t)
+ await x.ai.execute(x.context('on'))
+ await x.ai.execute(x.context('Tenho meia hora para estudar'))
+ const id=x.sent.at(-1).id,calls=[]
+ const ai=createAI({file:x.file,request:async(_,o)=>{calls.push(JSON.parse(o.body));return Response.json({message:{content:'Vamos dividir o tempo.'}})}})
+ assert.ok(ai.matches(group,id))
+ assert.ok(!ai.matches(other,id))
+ await ai.execute(x.context('Como divido?',id,{iaContinuation:true}))
+ assert.ok(calls.at(-1).messages.some(m=>m.content==='Tenho meia hora para estudar'))
+ await ai.execute(x.context('limpar'))
+ assert.ok(!createAI({file:x.file}).matches(group,id))
+})
+
+test('encaminha a previsão para a cidade e respeita indisponibilidade de ferramentas',async t=>{
+ const {predictIntent,selectActions,weatherQuery}=await import('../ia-intents.mjs')
+ const text='quero saber qual o clima hj em diadema'
+ const intent=predictIntent(text)
+ assert.equal(intent,'clima')
+ assert.equal(weatherQuery(text,[],intent),'hoje | diadema')
+ assert.deepEqual(selectActions(text,[{name:'pesquisar',description:'Busca na Wikipédia'}]),[])
+ assert.equal(weatherQuery('e amanhã?',[{role:'assistant',content:'clima hoje | Diadema — previsão'}],null),'amanhã | Diadema')
+ assert.equal(weatherQuery('e amanhã?',[],null),null)
+ assert.equal(weatherQuery('vai chover semana que vem em Santos?',[],'clima'),null)
 })
