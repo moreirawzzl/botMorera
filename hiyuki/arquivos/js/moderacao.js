@@ -6,6 +6,22 @@ const ids=p=>[...new Set([p?.id,p?.jid,p?.lid,p?.phoneNumber].map(norm).filter(v
 const intersects=(a,b)=>a.some(x=>b.includes(x))
 async function resolveIds(sock,values){const out=[...new Set(values)];for(const id of values){try{const map=sock.signalRepository?.lidMapping;const linked=norm(await (id.endsWith('@lid')?map?.getPNForLID?.(id):map?.getLIDForPN?.(id)));if(valid(linked)&&!out.includes(linked))out.push(linked)}catch{}}return out}
 const hasLink=text=>/(?:https?:\/\/|www\.|(?:chat\.whatsapp\.com|wa\.me|t\.me)\/|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|org\.br|net\.br|com|net|org|io|gg|app|dev|xyz|me|site)(?=\b|\/))/i.test(String(text||'').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,''))
+function mentionsAll(m){
+ const queue=[m?.message||{}],seen=new Set()
+ const wrappers=new Set(['ephemeralMessage','viewOnceMessage','viewOnceMessageV2','viewOnceMessageV2Extension','documentWithCaptionMessage','editedMessage','associatedChildMessage','groupStatusMessage','groupStatusMessageV2'])
+ while(queue.length&&seen.size<32){
+  const current=queue.pop()
+  if(!current||typeof current!=='object'||seen.has(current))continue
+  seen.add(current)
+  if(current.groupMentionedMessage||Number(current.contextInfo?.nonJidMentions)>0)return true
+  for(const [key,value] of Object.entries(current)){
+   if(!value||typeof value!=='object'||key==='contextInfo'||key==='quotedMessage')continue
+   if(wrappers.has(key))queue.push(value.message||value)
+   else if(key.endsWith('Message'))queue.push(value)
+  }
+ }
+ return false
+}
 function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')console.error('Moderacao:',e.message);return {}}},write=next=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(next));fs.renameSync(file+'.tmp',file)},now=Date.now}={}){
  let settings=load()
  const flood=new Map(),seen=new Map(),violations=new Map(),adminAlerts=new Map(),warnings=new Map(),metadata=new Map(),removals=new Map()
@@ -13,7 +29,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
  function effective(jid,brand){
   let local=settings[jid]||{},overrides={...(local.overrides||{})},changed=false
   const out={...local,customization:brand?.customization}
-  for(const type of ['antilink','antiflood']){
+  for(const type of ['antilink','antiflood','antitodos']){
    const panel=brand?.[type]
    if(typeof panel!=='boolean')continue
    const override=overrides[type]
@@ -35,7 +51,8 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(typeof c.brand?.[type]==='boolean')overrides[type]={panel:c.brand[type],value}
   else delete overrides[type]
   save(c.from,{...local,[type]:value,overrides})
-  return c.reply(type+' '+(value?(type==='modalert'?'ligado.':'ligado. Infratores serão removidos do grupo; o bot precisa ser administrador.'):'desligado.'))
+  const status=value?(type==='modalert'?'ligado.':type==='antitodos'?'ligado. Mensagens com menção a todos serão apagadas; o bot precisa ser administrador.':'ligado. Infratores serão removidos do grupo; o bot precisa ser administrador.'):'desligado.'
+  return c.reply(type+' '+status)
  }
  function seed(jid,participants){
   if(!Array.isArray(participants))return
@@ -77,7 +94,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   const jid=m.key?.remoteJid
   if(!jid?.endsWith('@g.us')||m.key.fromMe||!m.key.id)return false
   const s=effective(jid,brand),silenced=Array.isArray(s.silenced)?s.silenced:[]
-  if(!s.antilink&&!s.antiflood&&!silenced.length)return false
+  if(!s.antilink&&!s.antiflood&&!s.antitodos&&!silenced.length)return false
   const author=[m.key.participant,m.key.participantAlt].map(norm).filter(valid)
   if(!author.length)return false
   const key=jid+'/'+m.key.id,t=now()
@@ -93,10 +110,11 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
    const fkey=jid+'/'+stable
    const muted=silenced.some(row=>intersects(row,identity)||intersects(row,author))
    const link=s.antilink&&!stickerLinkAllowed&&hasLink(text)
+   const mentionAll=s.antitodos&&mentionsAll(m)
    let a=(flood.get(fkey)||[]).filter(x=>t-x<8000)
    if(s.antiflood){a.push(t);flood.set(fkey,a.slice(-8));if(flood.size>4000)flood.delete(flood.keys().next().value)}
    const floodHit=s.antiflood&&a.length>=7
-   if(!muted&&!link&&!floodHit)return false
+   if(!muted&&!link&&!floodHit&&!mentionAll)return false
    // Expulsion is consequential: confirm current membership and privileges before acting.
    const punish=Boolean(link||floodHit)
    participants=punish?await members(sock,jid,true):participants||await members(sock,jid)
@@ -105,7 +123,10 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
    const owners=await resolveIds(sock,protectedIds.map(norm).filter(valid))
    if(!member||member.admin||intersects(ids(member),[...self,...owners])||!participants.some(p=>p.admin&&intersects(ids(p),self)))return false
    const removedMessage=await sock.sendMessage(jid,{delete:m.key}).then(()=>true).catch(e=>{console.warn('Moderação: falha ao apagar mensagem:',e.message);return false})
-   if(!punish)return removedMessage
+   if(!punish){
+    if(removedMessage&&mentionAll)await sock.sendMessage(jid,{text:s.customization?.mentionAllWarning||'⚠️ Não é permitido mencionar todos os membros neste grupo.'},{quoted:m}).catch(()=>{})
+    return removedMessage
+   }
    const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
    const target=norm(member.id)||ids(member)[0]
    if(!valid(target))return true
