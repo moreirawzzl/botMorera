@@ -37,9 +37,17 @@ test('recognizes HttpOnly and Windows line endings, creates private copy without
   assert.equal(fs.readFileSync(file,'utf8'),data.replace(/\n/g,'\r\n'))
   if(process.platform!=='win32')assert.equal(fs.statSync(result.args[1]).mode&0o777,0o600)
 })
-test('invalid session is not passed and does not expose cookie values',t=>{
-  const {file,dir}=fixture(t,header+row('VISITOR_INFO1_LIVE'))
-  assert.deepEqual(prepareSession(file,dir),{status:'no-login',args:[]})
+test('valid cookie jar with unrecognized login names is passed for server validation',t=>{
+  const data=header+row('VISITOR_INFO1_LIVE')
+  const {file,dir}=fixture(t,data)
+  const result=prepareSession(file,dir)
+  assert.equal(result.status,'no-login')
+  assert.deepEqual(result.args,['--cookies',path.join(dir,'session.txt')])
+  assert.equal(fs.readFileSync(result.args[1],'utf8'),data)
+})
+test('malformed/expired jars remain excluded',t=>{
+  const {file,dir}=fixture(t,header+row('LOGIN_INFO',1))
+  assert.deepEqual(prepareSession(file,dir),{status:'expired',args:[]})
   assert.equal(fs.existsSync(path.join(dir,'session.txt')),false)
 })
 test('detects refusal and invalid/rotated login warnings',()=>{

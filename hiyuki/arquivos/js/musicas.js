@@ -138,7 +138,7 @@ async function downloadYouTube(ctx,item){
   sessionStatus=session.status
   console.log('[play]',statusLabels[sessionStatus])
   const authentication=session.args
-  const filter='!is_live & live_status!=?is_upcoming'+(sessionFile?' & availability=public':'')
+  const filter='!is_live & live_status!=?is_upcoming'+(authentication.length?' & availability=public':'')
   // O bot converte o arquivo para o WhatsApp. Prefira uma faixa direta e evite
   // que o yt-dlp tente corrigir o contêiner com outro FFmpeg antes dessa etapa.
   const format=video
@@ -148,10 +148,11 @@ async function downloadYouTube(ctx,item){
   // Do not retry without credentials after a refusal: it hides the first
   // failure and increases requests to a service that has denied access.
   const {stdout,stderr}=await download(authentication)
-  if(isLoginRefusal(String(stderr||'')))console.warn('[play] O YouTube informou um problema de autenticação durante a consulta.')
+  const loginWarning=isLoginRefusal(String(stderr||''));if(loginWarning)console.warn('[play] O YouTube informou um problema de autenticação durante a consulta.')
   const input=fs.readdirSync(dir).find(n=>/^audio\.[a-z0-9]+$/i.test(n)&&!/\.(part|ytdl)$/i.test(n))
   if(!input && /does not pass filter|does not match filter/i.test(stdout))return ctx.reply('Escolha uma gravação pública disponível no YouTube.')
-  if(!input)return ctx.reply('O YouTube não entregou um arquivo dentro do limite de 64 MB.')
+  if(!input&&loginWarning)return ctx.reply('O YouTube exigiu autenticação e não liberou o arquivo. Abra a gravação aqui: '+item.url)
+  if(!input)return ctx.reply('O YouTube não entregou um arquivo dentro do limite de 64 MB. Abra a gravação aqui: '+item.url)
   stage='converter a mídia'
   const {ffmpeg}=await import('../../../lib.mjs')
   const output=path.join(dir,video?'saida.mp4':'saida.mp3')
@@ -224,7 +225,7 @@ async function execute(ctx,service,options={}){
    return await deliver(ctx,item)
   }
   const items=await (service==='youtube'?youtube(q):spotify(q))
-  if(!items.length)return ctx.reply('Nenhum resultado encontrado.')
+  if(!items.length)return ctx.reply('Nenhum resultado encontrado.'+(service==='youtube'?' Pesquise diretamente: https://www.youtube.com/results?search_query='+encodeURIComponent(q):''))
   if(service==='youtube')for(const item of items)item.format=format
   if(service==='youtube'&&options.first)return await deliver(ctx,items[0])
   if(items.length===1)return await deliver(ctx,items[0])
@@ -232,7 +233,7 @@ async function execute(ctx,service,options={}){
   sessions.set(owner,{items,until:now+ttl})
   const source=service==='spotify' && items[0].service==='youtube'?' (YouTube)':''
   return ctx.reply('🎵 *'+command.toUpperCase()+' — RESULTADOS'+source+'*\n\n'+items.map((x,i)=>(i+1)+'. '+x.title+(x.duration?' • '+x.duration:'')).join('\n')+'\n\nEscolha com '+ctx.prefix+command+' 1 até '+items.length+'.\nSeleção válida por 5 minutos.')
- }catch(e){console.error(service,e.code||e.name);return ctx.reply(service==='youtube'?'A busca no YouTube falhou. Envie o link direto com '+ctx.prefix+command+' para tentar o download.':'Não consegui consultar o Spotify agora.')}
+ }catch(e){console.error('[play] falha na busca:',e.code||e.name);return ctx.reply(service==='youtube'?'A busca no YouTube falhou. Você pode pesquisar aqui: https://www.youtube.com/results?search_query='+encodeURIComponent(q)+'\nOu envie o link direto com '+ctx.prefix+command+'.':'Não consegui consultar o Spotify agora.')}
 }
 function clear(){sessions.clear();if(!fs.existsSync(cache)||!fs.lstatSync(cache).isDirectory()||fs.lstatSync(cache).isSymbolicLink())return 0;let n=0;for(const e of fs.readdirSync(cache,{withFileTypes:true})){if(e.isFile()){fs.unlinkSync(path.join(cache,e.name));n++}}return n}
 module.exports={execute,clear}

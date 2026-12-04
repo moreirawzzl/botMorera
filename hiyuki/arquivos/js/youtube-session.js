@@ -32,18 +32,20 @@ function inspectSession(file, now = Date.now()) {
   if (!rows) return { status: 'no-youtube' }
   if (!names.size) return { status: 'expired' }
   if (!names.has('LOGIN_INFO') || !['SAPISID', '__Secure-1PAPISID', '__Secure-3PAPISID'].some(n => names.has(n))) {
-    return { status: 'no-login' }
+    return { status: 'no-login', jar }
   }
   return { status: 'ready', jar }
 }
 
 function prepareSession(file, dir) {
   const inspected = inspectSession(file)
-  if (inspected.status !== 'ready') return { status: inspected.status, args: [] }
+  // Cookie names are only a diagnostic heuristic, not a reliable login check.
+  // Pass structurally valid active jars unchanged and let yt-dlp validate access.
+  if (!['ready','no-login'].includes(inspected.status)) return { status: inspected.status, args: [] }
   try {
     const target = path.join(dir, 'session.txt')
     fs.writeFileSync(target, inspected.jar, { mode: 0o600, flag: 'wx' })
-    return { status: 'ready', args: ['--cookies', target] }
+    return { status: inspected.status, args: ['--cookies', target] }
   } catch {
     return { status: 'copy-failed', args: [] }
   }
@@ -55,7 +57,7 @@ const statusLabels = {
   invalid: 'Formato de sessão inválido; esperado Netscape.',
   'no-youtube': 'Arquivo sem cookies do YouTube.',
   expired: 'Cookies do YouTube expirados.',
-  'no-login': 'Arquivo sem cookies ativos de login do YouTube.',
+  'no-login': 'Arquivo contém cookies ativos, mas a autenticação não pôde ser confirmada localmente; o downloader fará a validação.',
   'copy-failed': 'Não foi possível preparar a cópia privada da sessão.',
   ready: 'Sessão carregada no downloader; aceitação pelo YouTube ainda não confirmada.'
 }
