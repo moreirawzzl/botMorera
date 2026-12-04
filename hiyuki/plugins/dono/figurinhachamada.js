@@ -5,9 +5,9 @@ module.exports={name:'figurinhachamada',aliases:['figchamada','setfigchamada'],d
  if(op==='status')return c.reply(getCallSticker()?'Figurinha de chamadas configurada.':'Nenhuma figurinha de chamadas configurada.')
  if(op==='remover'){clearCallSticker();return c.reply('Figurinha removida. O bot continuará recusando chamadas.')}
  try{
-  const {loadCallSticker}=await import('../../../call-sticker-media.mjs')
-  const {bytes,audio}=await loadCallSticker(c)
-  setCallSticker(bytes,audio)
-  return c.reply('✅ Figurinha de chamada salva! O bot vai enviá-la no privado após recusar uma ligação.')
- }catch(e){console.warn('Figurinha de chamada:',e?.name||'erro',e?.code||'');const detail=/^(Marque|Não identifiquei|Mídia sem|Arquivo acima|Use um vídeo|Figurinha WebP|Mídia vazia)/.test(e?.message||'')?e.message:'Não consegui baixar ou salvar a mídia. Reenvie a figurinha original e marque a nova mensagem.';return c.reply('❌ '+detail)}
+  const {loadCallSticker,loadCallStickerFile,mediaFailure}=await import('../../../call-sticker-media.mjs')
+  const {bytes,audio,audioWarning}=await (op==='arquivo'?loadCallStickerFile():loadCallSticker(c))
+  try{setCallSticker(bytes,audio)}catch(e){if(/^(Figurinha WebP|Arquivo acima)/.test(e.message||''))throw e;throw mediaFailure(e,'Gravação da figurinha')}
+  return c.reply('✅ Figurinha de chamada salva'+(audio?' com áudio':'')+'! O bot vai enviá-la no privado após recusar uma ligação.'+(audioWarning?'\n⚠️ O áudio original não pôde ser recuperado ('+audioWarning+'). Para manter o som, marque o vídeo original.':''))
+ }catch(e){console.warn('Figurinha de chamada:',e?.stage||e?.name||'erro',e?.statusCode||e?.code||'');const detail=/^(Marque|Não identifiquei|Mídia sem|Arquivo acima|Use um vídeo|Figurinha WebP|Mídia vazia|Integridade|Arquivo não encontrado|Download|Conversão|Gravação|Não consegui recuperar)/.test(e?.message||'')?e.message:'Falha ao preparar a figurinha ('+String(e?.code||e?.name||'erro').replace(/[^a-zA-Z0-9_]/g,'').slice(0,40)+').';return c.reply('❌ '+detail)}
 }}
