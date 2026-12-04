@@ -124,15 +124,26 @@ async function downloadYouTube(ctx,item){
    const session=path.join(dir,'session.txt')
    try{
     // yt-dlp writes its cookie jar back. Isolate concurrent jobs and keep the source read-only.
-    fs.writeFileSync(session,fs.readFileSync(sessionFile),{mode:0o600,flag:'wx'})
+    const raw=fs.readFileSync(sessionFile)
+    const encoding=raw[0]===0xff && raw[1]===0xfe?'utf16le':'utf8'
+    const jar=raw.toString(encoding).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
+    if(!/^# (?:Netscape )?HTTP Cookie File(?:\n|$)/.test(jar))throw Error('formato')
+    fs.writeFileSync(session,jar,{mode:0o600,flag:'wx'})
+    authentication.push('--cookies',session)
    }catch{
-    console.error('[play] YTDLP_COOKIES_FILE não pôde ser lido.')
-    return ctx.reply('A sessão de música está indisponível. Avise o responsável pelo bot.')
+    console.warn('[play] Sessão ilegível ou fora do formato Netscape. Tentando acesso público.')
    }
-   authentication.push('--cookies',session)
    filter+=' & availability=public'
   }
-  const {stdout}=await runDownloader(['--ignore-config','--no-playlist',...authentication,'--match-filters',filter,'--no-progress','--max-filesize','64M','-f',video?'best[ext=mp4][height<=480]/best[height<=480]':'bestaudio[ext=m4a]/bestaudio/best','-o',path.join(dir,'audio.%(ext)s'),'--',url],{timeout:120000,maxBuffer:8*1024*1024,windowsHide:true})
+  const download=(credentials)=>runDownloader(['--ignore-config','--no-playlist',...credentials,'--match-filters',filter,'--no-progress','--max-filesize','64M','-f',video?'best[ext=mp4][height<=480]/best[height<=480]':'bestaudio[ext=m4a]/bestaudio/best','-o',path.join(dir,'audio.%(ext)s'),'--',url],{timeout:120000,maxBuffer:8*1024*1024,windowsHide:true})
+  let result
+  try{result=await download(authentication)}
+  catch(error){
+   if(!authentication.length || !/cookies?|sign in to confirm|HTTP Error 403/i.test(error.stderr||''))throw error
+   console.warn('[play] Sessão recusada. Tentando a mesma gravação em acesso público.')
+   result=await download([])
+  }
+  const {stdout}=result
   const input=fs.readdirSync(dir).find(n=>/^audio\.[a-z0-9]+$/i.test(n)&&!/\.(part|ytdl)$/i.test(n))
   if(!input && /does not pass filter|does not match filter/i.test(stdout))return ctx.reply('Escolha uma gravação pública disponível no YouTube.')
   if(!input)return ctx.reply('O YouTube não entregou um arquivo dentro do limite de 64 MB.')
