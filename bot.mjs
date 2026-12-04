@@ -1,3 +1,4 @@
+import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
 import {namedRequest} from './message-ingress.mjs'
 import {startCommandReaction} from './command-reactions.mjs'
 import {createQuotedMediaCache} from './call-sticker-media.mjs'
@@ -138,11 +139,11 @@ async function responderTexto(sock, jid, texto, solicitacao) {
   await sock.sendMessage(jid, { text: texto }, solicitacao ? { quoted: solicitacao } : {})
 }
 
-async function processarVideo(sock, m, jid, vigente, solicitacao) {
+async function processarVideo(sock, m, jid, vigente, solicitacao, link) {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'figsom-'))
   try {
     console.log('Baixando video...')
-    const buf = await downloadMediaMessage(m, 'buffer', {}, {
+    const buf = link ? await downloadStickerVideo(link) : await downloadMediaMessage(m, 'buffer', {}, {
       logger,
       reuploadRequest: sock.updateMediaMessage
     })
@@ -257,7 +258,7 @@ async function iniciar() {
       const k=solicitacao?.key||{},senderIds=new Set((k.fromMe?[sock.user?.id,sock.user?.lid]:pedido.jid?.endsWith('@g.us')?[k.participant,k.participantAlt]:[k.remoteJid,k.remoteJidAlt]).filter(Boolean).map(Baileys.jidNormalizedUser))
       for(const id of [...senderIds]){try{const map=sock.signalRepository?.lidMapping;const alias=id.endsWith('@lid')?await map?.getPNForLID?.(id):await map?.getLIDForPN?.(id);if(alias)senderIds.add(Baileys.jidNormalizedUser(alias));}catch{}}
       const vigente = () => !commercialOnlyIds(senderIds) && (donosJid.some(id=>senderIds.has(id))||k.fromMe||!remoteBlocked(senderIds)) && responde(pedido.jid) && !panelDenied(pedido.jid) && !panelPolicies.get(pedido.jid)?.disabledCommands?.includes('figaudio') && ativo === sock && registro.pedidos[chave] === pedido
-      if (pedido.video) {
+      if (pedido.video || pedido.link) {
         if (!ffmpegDisponivel) {
           ffmpegDisponivel = await verificarFfmpeg()
           if (!vigente()) return
@@ -270,17 +271,18 @@ async function iniciar() {
             return
           }
         }
-        const video = Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.video, 'base64'))
+        const video = pedido.video && Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.video, 'base64'))
         const panelStarted=Date.now();
-        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
+        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao, pedido.link).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
         if (!vigente()) return
         if (enviada && pedido.offline) {
           delete pedido.video
+          delete pedido.link
           pedido.aviso = true
           salvar()
         }
       } else if (!pedido.aviso) {
-        await responderTexto(sock, pedido.jid, 'Responda a um vídeo com '+prefixo(pedido.jid)+'figaudio ou use esse comando na legenda.', solicitacao)
+        await responderTexto(sock, pedido.jid, 'Responda a um vídeo com '+prefixo(pedido.jid)+'figaudio, use o comando na legenda ou envie '+prefixo(pedido.jid)+'figaudio <link do vídeo>.', solicitacao)
       }
       if (pedido.aviso) {
         await responderTexto(sock, pedido.jid, 'Desculpa, estava off, toma sua figurinha!', solicitacao)
@@ -497,6 +499,7 @@ async function iniciar() {
         jid,
         offline: !conectadoEm || horario < conectadoEm,
         solicitacao: Buffer.from(Baileys.proto.WebMessageInfo.encode(m).finish()).toString('base64'),
+        link: !video ? stickerLink(comando.slice(prefix.length).trim().replace(/^\S+\s*/,''),conteudo.extendedTextMessage?.contextInfo?.quotedMessage) : undefined,
         video: video && Buffer.from(Baileys.proto.WebMessageInfo.encode(video).finish()).toString('base64')
       }
       salvar()

@@ -236,4 +236,4 @@ async function execute(ctx,service,options={}){
  }catch(e){console.error('[play] falha na busca:',e.code||e.name);return ctx.reply(service==='youtube'?'A busca no YouTube falhou. Você pode pesquisar aqui: https://www.youtube.com/results?search_query='+encodeURIComponent(q)+'\nOu envie o link direto com '+ctx.prefix+command+'.':'Não consegui consultar o Spotify agora.')}
 }
 function clear(){sessions.clear();if(!fs.existsSync(cache)||!fs.lstatSync(cache).isDirectory()||fs.lstatSync(cache).isSymbolicLink())return 0;let n=0;for(const e of fs.readdirSync(cache,{withFileTypes:true})){if(e.isFile()){fs.unlinkSync(path.join(cache,e.name));n++}}return n}
-module.exports={execute,clear}
+module.exports={execute,clear,runDownloader}

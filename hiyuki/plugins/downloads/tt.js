@@ -57,6 +57,7 @@ async function download(link) {
 }
 
 module.exports = {
+  download,
   name:'tt',
   description:'TikTok sem marca-d’água: tt <link>. Figurinha com áudio: tt fig <link>.',
   async execute(ctx) {

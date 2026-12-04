@@ -1,3 +1,4 @@
+import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
 import {selfTarget} from './self-target.mjs'
 import {sendCommandReaction} from './command-reactions.mjs'
 import {unknownReply} from './command-suggestions.mjs'
@@ -67,18 +68,24 @@ export async function podeUsar(sock, key) {
 export async function media(cmd, ctx) {
   const { info, reply, columbina, from } = ctx
   const msg = info.message.extendedTextMessage?.contextInfo?.quotedMessage || info.message
-  const tipo = cmd === 'togif' || cmd === 'toimg' ? 'sticker' : msg.imageMessage ? 'image' : 'video'
+  const link=cmd==='sticker' && !ctx.autoSticker && stickerLink(ctx.q,info.message.extendedTextMessage?.contextInfo?.quotedMessage)
+  const tipo = link ? 'video' : cmd === 'togif' || cmd === 'toimg' ? 'sticker' : msg.imageMessage ? 'image' : 'video'
   const item = msg[tipo + 'Message']
-  if (!item || item.viewOnce) return reply(tipo === 'sticker' ? 'Responda a uma figurinha.' : 'Envie ou marque uma foto ou vídeo comum.')
-  if (cmd === 'sticker' && Number(item.seconds) > 13) return reply('Use um vídeo de até 13 segundos.')
-  const partes = []
-  let totalBytes=0
-  for await (const parte of await downloadContentFromMessage(item, tipo)) {
-    totalBytes+=parte.length
-    if(ctx.autoSticker&&totalBytes>8*1024*1024)throw Error('Auto Sticker: mídia acima de 8 MB')
-    partes.push(parte)
+  let bytes
+  if (link) {
+    try { bytes = await downloadStickerVideo(link) } catch (error) { return reply(error.message) }
+  } else {
+    if (!item || item.viewOnce) return reply(tipo === 'sticker' ? 'Responda a uma figurinha.' : 'Envie ou marque uma foto ou vídeo comum. Para criar uma figurinha por link, use '+ctx.prefix+'fig <link do vídeo>.')
+    if (cmd === 'sticker' && Number(item.seconds) > 13) return reply('Use um vídeo de até 13 segundos.')
+    const partes = []
+    let totalBytes=0
+    for await (const parte of await downloadContentFromMessage(item, tipo)) {
+      totalBytes+=parte.length
+      if(ctx.autoSticker&&totalBytes>8*1024*1024)throw Error('Auto Sticker: mídia acima de 8 MB')
+      partes.push(parte)
+    }
+    bytes = Buffer.concat(partes)
   }
-  const bytes = Buffer.concat(partes)
   // Static images: crop detected text unless the user requests the full image.
   if (cmd === 'sticker' && tipo === 'image') {
     const sharp = (await import('sharp')).default
