@@ -117,6 +117,9 @@ export async function media(cmd, ctx) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
+// Commands available to the conversational agent. Other commands keep their explicit invocation.
+const agentActions = new Set('clima cep ddd fipe cotacao selic feriados livro dicionario pesquisar wiki serie episodio jogoshoje placar brasileirao artilheiros jogosgratis banco cnpj isbn onibus play spotify abracar beijar cutucar'.split(' '))
+
 export async function comandoBase(sock, info, texto, limparPedidos, shortcutScope=false, iaContinuation=false) {
   if(await commercialOnly(sock,info.key))return;
   const from = info.key.remoteJid
@@ -233,6 +236,14 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
       (cmd.category !== 'premium' || isDono || manager.isPremium(sender,donoJid)) &&
       (cmd.category !== 'resenha' || (brand?.resenha ?? manager.isResenhaAtiva(from)))
     );
+    const actions = ctx.iaCommands.filter(cmd=>agentActions.has(cmd.name))
+    ctx.iaActions = actions.map(({name,description})=>({name,description}))
+    ctx.runAction = async (name,query,onReply)=>{
+      const action=actions.find(cmd=>cmd.name===name)
+      if(!action || !(await groupCommandAllowed(sock,info,name)))return onReply('Esta ação está indisponível neste grupo.')
+      const actionCtx={...ctx,q:query,rawArgs:query,args:query.split(/\s+/).filter(Boolean),reply:onReply}
+      return sharedDB.command(actionCtx,name,action)
+    }
   }
   ctx.iaContinuation = iaContinuation;
   ctx.rawArgs = texto.slice(prefix.length).trim().replace(/^\S+\s*/, '');

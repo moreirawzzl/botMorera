@@ -28,10 +28,11 @@ const requests = [
  ['menu', /^(?:(?:mostra|abre|manda) (?:o )?)?menu[?!.]*$/i]
 ]
 
-export function namedRequest(text, replyingToAI=false) {
+export function namedRequest(text, replyingToAI=false, conversational=false) {
  const call = /^(?:(?:oi|ei|ô|hey)[,\s]+)?(?:bot\s+)?(?:paneleiro|panela)(?=$|[\s,!?:])[,!?:\s]*(.*)$/isu.exec(text)
  if (!call && !replyingToAI) return null
  const question = (call ? call[1] : text).trim()
+ if (conversational) return {command:'ia',args:question || 'Oi'}
  const request = question.replace(/^(?:por favor[,\s]+|(?:voc[êe] )?(?:pode|consegue)\s+)/i,'')
  for (const [command, pattern] of requests) {
   const match = pattern.exec(request)

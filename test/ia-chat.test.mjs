@@ -96,3 +96,25 @@ test('group context survives restart, deduplicates sync, and respects clear', as
  await restarted.execute(x.context('O que combinaram?',null,{sender:'outro'}));
  assert.equal(calls[1].messages.at(-1).content,'O que combinaram?');
 });
+
+test('pedido livre, consulta contextual e continuação sem frases cadastradas',async t=>{
+ const decisions=[{action:'responder',text:'Qual detalhe você quer saber sobre Suzano?'},{action:'clima',text:'hoje | Suzano'}]
+ let prompt
+ const x=setup(t,{request:async(url,opts)=>{
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]})
+  prompt=JSON.parse(opts.body)
+  return Response.json({message:{content:JSON.stringify(decisions.shift())}})
+ }})
+ await x.ai.execute(x.context('on'))
+ const options={iaContinuation:'addressed',iaActions:[{name:'clima',description:'previsão'}],runAction:async(name,args,reply)=>{
+  assert.equal(name,'clima');assert.equal(args,'hoje | Suzano');await reply('Previsão consultada')
+ }}
+ await x.ai.execute(x.context('Me fala de Suzano',null,options))
+ assert.match(x.sent.at(-1).text,/Suzano/)
+ x.advance()
+ await x.ai.execute(x.context('preciso sair de guarda-chuva?',x.sent.at(-1).id,options))
+ assert.ok(prompt.messages.some(m=>m.content.includes('Suzano')))
+ assert.deepEqual(prompt.format.properties.action.enum,['responder','clima'])
+ assert.equal(x.sent.at(-1).text,'Previsão consultada')
+ assert.ok(x.ai.matches(group,x.sent.at(-1).id))
+})

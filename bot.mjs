@@ -403,7 +403,7 @@ async function iniciar() {
       }
       const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
       const named = aoVivo && !historico && !restricted && !m.key.fromMe && !comando.startsWith(prefixo(jid))
-        ? namedRequest(comando, ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo}))) : null
+        ? namedRequest(comando, ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo})), ia.enabled(jid)) : null
       if (named) comando = prefixo(jid)+named.command+' '+named.args
       if (!restricted && ia.enabled(jid) && !panelDenied(jid) && !m.key.fromMe &&
           comando && !comando.startsWith(prefixo(jid)) && (m.message.conversation || m.message.extendedTextMessage?.text) &&
@@ -471,7 +471,7 @@ async function iniciar() {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
           const finishReaction=commandName ? reactCommand(m) : null
-          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos,false,named?.command==='ia');debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{void finishReaction?.();recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
+          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos,false,named?.command==='ia'?'addressed':false);debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{void finishReaction?.();recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }
