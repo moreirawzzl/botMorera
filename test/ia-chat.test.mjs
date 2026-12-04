@@ -23,7 +23,7 @@ test('ordinary reply text off does not change settings',async t=>{const x=setup(
 test('own account replies can continue but known bot outputs cannot loop',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));const id=x.sent[0].id;assert.equal(x.ai.canContinue(group,'human-message',id),true);assert.equal(x.ai.canContinue(group,id,id),false);assert.equal(x.ai.canContinue(other,'human-message',id),false);assert.equal(x.ai.canContinue(group,'human-message','unknown'),false);assert.equal(x.sent[0].text,'🟢 IA ativada! Responda a esta mensagem para conversar comigo.');});
 test('non-owner status hides implementation details',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('status',null,{isDono:false}));assert.equal(x.sent.at(-1).text,'🟢 IA ativada.');});
 
-test('simple greetings reply locally without model call and preserve reply linkage',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('oi!',x.sent[0].id,{iaContinuation:true}));assert.equal(x.calls.length,0);assert.match(x.sent.at(-1).text,/Tudo certo/);assert.equal(x.ai.matches(group,x.sent.at(-1).id),true);x.advance();await x.ai.execute(x.context('Qual é a capital do Brasil?',x.sent.at(-1).id,{iaContinuation:true}));assert.equal(x.calls.length,1);assert.equal(x.calls[0].keep_alive,'5m');assert.equal(x.calls[0].options.num_predict,64);assert.equal(x.calls[0].options.num_ctx,1024);assert.equal(x.calls[0].messages[1].content,'oi!');});
+test('simple greetings reply locally without model call and preserve reply linkage',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('oi!',x.sent[0].id,{iaContinuation:true}));assert.equal(x.calls.length,0);assert.match(x.sent.at(-1).text,/Tudo certo/);assert.equal(x.ai.matches(group,x.sent.at(-1).id),true);x.advance();await x.ai.execute(x.context('Qual é a capital do Brasil?',x.sent.at(-1).id,{iaContinuation:true}));assert.equal(x.calls.length,1);assert.equal(x.calls[0].keep_alive,'5m');assert.equal(x.calls[0].options.num_predict,160);assert.equal(x.calls[0].options.num_ctx,2048);assert.equal(x.calls[0].messages[1].content,'oi!');});
 
 test('model gets relevant live commands, correct prefix and follow-up context',async t=>{
  const x=setup(t);
@@ -39,4 +39,19 @@ test('model gets relevant live commands, correct prefix and follow-up context',a
  x.advance();
  await x.ai.execute(x.context('como usar figaudio?',null,{...opts,iaCommands:[]}));
  assert.doesNotMatch(x.calls[2].messages[0].content,/!figaudio/);
+});
+
+test('casual conversation and retry stay on the original question', async t => {
+ const x = setup(t);
+ const opts = {iaCommands:[{name:'namorada', description:'vinganca do grupo'}]};
+ await x.ai.execute(x.context('on'));
+ const question = 'vc sabe como eu consigo uma namorada?';
+ await x.ai.execute(x.context(question,null,opts));
+ x.advance();
+ await x.ai.execute(x.context('ta bugado a msg fala dnv',x.sent.at(-1).id,{...opts,iaContinuation:true}));
+ for (const call of x.calls) {
+  assert.doesNotMatch(call.messages[0].content,/vinganca|menu/);
+  assert.deepEqual(call.messages.slice(1),[{role:'user',content:question}]);
+ }
+ assert.equal(x.calls.length,2);
 });
