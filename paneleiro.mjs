@@ -169,6 +169,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     if(unknownCommandAudioGroup&&from===unknownCommandAudioGroup&&fs.existsSync(unknownCommandAudioPath)){try{await sock.sendMessage(from,{audio:fs.readFileSync(unknownCommandAudioPath),mimetype:'audio/mp4',ptt:false},{quoted:info})}catch(e){console.error('Áudio de comando inexistente:',e.message)}}
     return result;}
   if(alias&&['dono','admin','premium'].includes(plugin.category))return reply('Atalho indisponível.');
+  if (plugin.category === 'admin' && !from.endsWith('@g.us')) return reply('Use este comando dentro do grupo que deseja administrar.')
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
   const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;

@@ -1,3 +1,5 @@
+import {publicPrivateCommand,createExitFeedback} from './private-feedback.mjs'
+import {GROUP_URL} from './sticker-brand.mjs'
 import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
 import {namedRequest} from './message-ingress.mjs'
 import {startCommandReaction} from './command-reactions.mjs'
@@ -230,6 +232,11 @@ function scheduleReconnect(delay){
  if(reconnectTimer)return
  reconnectTimer=setTimeout(()=>{reconnectTimer=undefined;if(!ativo)iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)})},delay)
 }
+async function privateOwner(sock,key) {
+  if(key.fromMe && !souEu(sock,key.remoteJid) && !souEu(sock,key.remoteJidAlt))return false
+  return temPermissaoDono(key.fromMe?sock.user.id:key.remoteJid,donosJid,sock,key)
+}
+
 async function iniciar() {
   const { state, saveCreds } = cloudAuthEnabled ? (cloudState ||= await cloudAuth(Baileys)) : await useMultiFileAuthState(pastaSessao)
   const version=await latestWaWebVersion()
@@ -251,9 +258,11 @@ async function iniciar() {
   function enfileirar(chave, finishReaction) {
     fila = fila.then(async () => {
       const pedido = registro.pedidos[chave]
-      if(pedido&&!pedido.jid?.endsWith('@g.us'))return;
-      if (!pedido || !pedido.jid?.endsWith('@g.us') || ativo !== sock || !responde(pedido.jid)) return
+      if (!pedido || ativo !== sock || !responde(pedido.jid)) return
       const solicitacao = pedido.solicitacao ? Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.solicitacao, 'base64')) : undefined
+      if (!pedido.jid?.endsWith('@g.us') && (!solicitacao?.key || !(await privateOwner(sock,solicitacao.key)))) {
+        registro.pedidos[chave]=null;salvar();return
+      }
       if(solicitacao?.key&&(await commercialOnly(sock,solicitacao.key)||await isRemoteBlocked(sock,solicitacao.key,donosJid))){registro.pedidos[chave]=null;salvar();return}
       const k=solicitacao?.key||{},senderIds=new Set((k.fromMe?[sock.user?.id,sock.user?.lid]:pedido.jid?.endsWith('@g.us')?[k.participant,k.participantAlt]:[k.remoteJid,k.remoteJidAlt]).filter(Boolean).map(Baileys.jidNormalizedUser))
       for(const id of [...senderIds]){try{const map=sock.signalRepository?.lidMapping;const alias=id.endsWith('@lid')?await map?.getPNForLID?.(id):await map?.getLIDForPN?.(id);if(alias)senderIds.add(Baileys.jidNormalizedUser(alias));}catch{}}
@@ -377,22 +386,20 @@ async function iniciar() {
       if(!jid?.endsWith('@g.us')){
         const direct=jid?.endsWith('@s.whatsapp.net')||jid?.endsWith('@lid');
         const incoming=conteudo&&(typeof texto==='string'||['imageMessage','videoMessage','audioMessage','stickerMessage','documentMessage','contactMessage','locationMessage'].some(k=>conteudo[k]));
-        if (direct && aoVivo && !historico && !m.key.fromMe && comando.startsWith(prefixo(jid))) {
-          const name = comando.slice(prefixo(jid).length).trim().split(/\s+/,1)[0].toLowerCase()
-          if (['rastreio','rastrear','encomenda'].includes(name)) {
-            const key = jid+'/'+m.key.id
-            if (recentes.has(key)) continue
-            recentes.add(key)
-            if (recentes.size>4096) recentes.delete(recentes.values().next().value)
-            if (!(await isRemoteBlocked(sock,m.key,donosJid))) {
-              const finish=reactCommand(m,name);let failed=false
-              try{await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos)}catch(e){failed=true;throw e}finally{void finish(failed)}
-            }
-            continue
+        if(!direct||!aoVivo||historico||!incoming)continue
+        const prefix=prefixo(jid)
+        const name=comando.startsWith(prefix)?comando.slice(prefix.length).trim().split(/\s+/,1)[0].toLowerCase():''
+        const owner=Boolean(name)&&await privateOwner(sock,m.key)
+        if(m.key.fromMe&&!owner)continue
+        if(!owner&&!publicPrivateCommand(name)){
+          const now=Date.now(),key=jid+'/'+m.key.id
+          if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
+            recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value)
+            privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value)
+            try{await sock.sendMessage(jid,{text:'No privado você pode usar '+['feedback','sugestao','rastreio','vincular'].map(cmd=>prefix+cmd).join(', ')+'. Grupo oficial: '+GROUP_URL},{quoted:m})}catch{privateNotices.delete(jid)}
           }
+          continue
         }
-        if(direct&&incoming&&aoVivo&&!historico&&!m.key.fromMe){const now=Date.now(),key=jid+'/'+m.key.id;if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value);try{await sock.sendMessage(jid,{text:'👋 Olá! Sou o BOT Paneleiro.\n\nAqui no privado você pode usar .rastreio. Os demais comandos funcionam em grupos. Entre no grupo oficial:\nhttps://chat.whatsapp.com/KGvIx3xCT3WE3wfMuLIOLd'},{quoted:m});}catch(e){privateNotices.delete(jid);console.error('Aviso privado:',e.message);}}}
-        continue;
       }
       if(!responde(jid))continue
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
@@ -511,7 +518,11 @@ async function iniciar() {
   sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.log(e.message)) })
   sock.ev.on('call', calls=>{if(ativo===sock)void handleCalls(sock,calls,()=>ativo===sock).catch(()=>console.warn('Chamadas: falha ao processar evento.'))})
   sock.ev.on('groups.update', updates=>{for(const group of updates||[])if(group.id)moderacao.invalidate(group.id)})
-  sock.ev.on('group-participants.update', evento => {moderacao.invalidate(evento.id);if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
+  const requestExitFeedback=createExitFeedback({
+    file:path.join(pastaAuth,'feedback-saidas.json'),prefix:prefixo,
+    allowed:async (socket,key)=>ativo===socket && await podeUsar(socket,key) && !await isRemoteBlocked(socket,key,donosJid)
+  })
+  sock.ev.on('group-participants.update', evento => {moderacao.invalidate(evento.id);if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void requestExitFeedback(sock,evento).catch(e=>console.error('Feedback de saída:',e.message));void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
 }
 
 if (!ffmpegDisponivel) {
