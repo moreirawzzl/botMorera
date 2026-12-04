@@ -1,4 +1,22 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {parseEnv}=require('node:util')
+const envFile=path.resolve(__dirname,'../../../.env')
+// Node --env-file respects inherited vars first. The bot's explicit private
+// .env is authoritative for this integration, so a stale panel var cannot
+// override the token. Read only local configuration; never log its values.
+function resolveAuddSettings({file=envFile,env=process.env}={}){
+ let config={},fileStatus='ausente'
+ try{
+  const stat=fs.statSync(file);if(!stat.isFile()||stat.size>512*1024)throw Error('Arquivo inválido')
+  config=parseEnv(fs.readFileSync(file,'utf8'));fileStatus='lido'
+ }catch(e){if(e.code!=='ENOENT')fileStatus='inacessível'}
+ const has=Object.hasOwn(config,'AUDD_API_TOKEN')
+ const environment=String(env.AUDD_API_TOKEN||'').trim()
+ const token=has?String(config.AUDD_API_TOKEN||'').trim():environment
+ const daily=Number(Object.hasOwn(config,'AUDD_DAILY_LIMIT')?config.AUDD_DAILY_LIMIT:env.AUDD_DAILY_LIMIT||30)
+ const limit=Number.isSafeInteger(daily)&&daily>0?Math.min(daily,500):30
+ return {token,limit,source:has?'.env':environment?'variável do processo':'ausente',conflict:has&&!!environment&&token!==environment,fileStatus}
+}
 let active=0,used=0,day=''
 const cooldowns=new Map()
 const sizeLimit=16*1024*1024
@@ -89,8 +107,9 @@ function errorReply(e,stage,prefix){
  return 'O serviço de reconhecimento musical não respondeu corretamente. Tente mais tarde.'
 }
 async function execute(c){
- const token=process.env.AUDD_API_TOKEN?.trim()
- if(!token)return c.reply('Identificação musical ainda não configurada pelo responsável do bot.')
+ const config=resolveAuddSettings(),{token}=config
+ if(!token){console.warn('[shazam] token ausente; .env='+config.fileStatus);return c.reply('Identificação musical ainda não configurada pelo responsável do bot.')}
+ if(config.conflict)console.warn('[shazam] variável do processo diferente do arquivo; usando .env do bot.')
  const requested=parseOffset(c.q)
  if(Number.isNaN(requested))return c.reply('Use '+c.prefix+'shazam ou '+c.prefix+'shazam 20 (a partir de 20 segundos).')
  const B=await import('@whiskeysockets/baileys')
@@ -98,7 +117,7 @@ async function execute(c){
  if(!source)return c.reply('Marque um áudio, vídeo ou arquivo de música comum e envie '+c.prefix+'shazam. Um trecho de até 12 segundos será enviado ao AudD; compartilhe somente mídia autorizada.')
  if(Number(source.media.fileLength||0)>sizeLimit)return c.reply('Use áudio ou vídeo de até 16 MB.')
  if(active>=2)return c.reply('Reconhecimento ocupado; tente daqui a pouco.')
- const now=Date.now(),today=new Date(now).toISOString().slice(0,10),configured=Number(process.env.AUDD_DAILY_LIMIT||30),max=Number.isSafeInteger(configured)&&configured>0?Math.min(configured,500):30
+ const now=Date.now(),today=new Date(now).toISOString().slice(0,10),max=config.limit
  if(today!==day){day=today;used=0}
  if(used>=max)return c.reply('Limite diário de reconhecimento atingido.')
  for(const [id,time] of cooldowns)if(time+60000<=now)cooldowns.delete(id)
@@ -115,6 +134,7 @@ async function execute(c){
   const duration=await duracao(input),offset=selectOffset(duration,requested)
   await ffmpeg(clipArgs(input,output,offset))
   const clip=fs.readFileSync(output);if(!clip.length||clip.length>512*1024)throw err('BAD_AUDIO')
+  console.log('[shazam] origem do token: '+config.source+'; .env '+config.fileStatus)
   console.log('[shazam] trecho preparado: '+Math.min(12,Math.round(duration-offset))+'s, início '+offset+'s, '+clip.length+' bytes')
   if(used>=max)return c.reply('Limite diário de reconhecimento atingido.')
   stage='consultar AudD';used++;billed=true
@@ -128,8 +148,9 @@ async function execute(c){
  }catch(e){
   const code=typeof e.code==='string'&&/^[A-Z0-9_]{2,40}$/.test(e.code)?e.code:statusOf(e)?'HTTP_'+statusOf(e):'FALHA'
   console.warn('[shazam]',stage,code)
+  if(code==='AUDD_900')console.warn('[shazam] AudD retornou código 900 para a chave de '+config.source+'; valor não exibido.')
   return c.reply(errorReply(e,stage,c.prefix))
  }
  finally{active--;if(!billed)cooldowns.delete(c.from);if(dir)fs.rmSync(dir,{recursive:true,force:true})}
 }
-module.exports={name:'shazam',description:'Identifica música de áudio/vídeo marcado; opcionalmente indique segundos. Envia até 12s ao AudD.',aliases:['identificarmusica'],execute,extract,recognize,resultText,parseOffset,selectOffset,clipArgs,errorReply}
+module.exports={name:'shazam',description:'Identifica música de áudio/vídeo marcado; opcionalmente indique segundos. Envia até 12s ao AudD.',aliases:['identificarmusica'],execute,extract,recognize,resultText,parseOffset,selectOffset,clipArgs,errorReply,resolveAuddSettings}
