@@ -104,15 +104,21 @@ async function spotify(q){
   const u=new URL(q)
   if(u.hostname==='open.spotify.com')id=u.pathname.match(/^\/(?:intl-[a-z]+\/)?track\/([A-Za-z0-9]{22})\/?$/i)?.[1]
  }catch{}
- if(!process.env.SPOTIFY_CLIENT_ID || !process.env.SPOTIFY_CLIENT_SECRET){
-  if(!id)return [{title:'Abrir busca no Spotify: '+q,url:'https://open.spotify.com/search/'+encodeURIComponent(q)}]
-  const url='https://open.spotify.com/track/'+id
-  const data=await json('https://open.spotify.com/oembed?'+new URLSearchParams({url}))
-  return [{title:data.title||'Faixa no Spotify',url}]
+ if(/^https?:\/\//i.test(q)&&!id)return []
+ if(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET){
+  try{
+   const t=await spotifyToken(),headers={Authorization:'Bearer '+t}
+   const r=await json(id?'https://api.spotify.com/v1/tracks/'+id:'https://api.spotify.com/v1/search?'+new URLSearchParams({q,type:'track',limit:'5'}),{headers})
+   const tracks=(id?[r]:r.tracks?.items||[]).filter(x=>x?.name&&x.artists?.length&&x.external_urls?.spotify)
+   if(tracks.length)return tracks.slice(0,5).map(x=>({title:x.name+' — '+x.artists.map(a=>a.name).join(', '),url:x.external_urls.spotify,preview:x.preview_url}))
+  }catch{console.warn('[spotify] Catálogo indisponível. Consultando a fonte alternativa.')}
  }
- const t=await spotifyToken(),headers={Authorization:'Bearer '+t}
- const r=await json(id?'https://api.spotify.com/v1/tracks/'+id:'https://api.spotify.com/v1/search?'+new URLSearchParams({q,type:'track',limit:'5'}),{headers})
- return (id?[r]:r.tracks?.items||[]).slice(0,5).map(x=>({title:x.name+' — '+x.artists.map(a=>a.name).join(', '),url:x.external_urls.spotify,preview:x.preview_url}))
+ if(!id)return youtube(q)
+ const url='https://open.spotify.com/track/'+id
+ const data=await json('https://open.spotify.com/oembed?'+new URLSearchParams({url}))
+ if(!data.title)return []
+ // oEmbed pode omitir o artista. Deixe o usuário escolher a gravação.
+ return youtube([data.title,data.author_name].filter(Boolean).join(' '))
 }
 async function downloadYouTube(ctx,item){
  const id=youtubeId(item.url)
@@ -200,7 +206,13 @@ async function downloadYouTube(ctx,item){
 }
 async function deliver(ctx,item){
  if(item.service==='youtube')return downloadYouTube(ctx,item)
- await ctx.reply('🎵 '+item.title+'\n'+item.url)
+ let versions
+ try{versions=await youtube(item.title+' official audio')}catch{}
+ if(versions?.length){
+  await ctx.reply('🎧 '+item.title+'\n'+item.url+'\nÁudio via YouTube.')
+  return downloadYouTube(ctx,versions[0])
+ }
+ await ctx.reply('Nenhuma gravação encontrada no YouTube. Faixa no Spotify:\n'+item.url+(item.preview?'\nEnviando a prévia disponível.':''))
  if(!item.preview)return
  const u=new URL(item.preview)
  if(u.protocol!=='https:'||!['p.scdn.co','audio-fa.scdn.co','audio-ak-spotify-com.akamaized.net'].includes(u.hostname))return
@@ -233,7 +245,8 @@ async function execute(ctx,service,options={}){
   if(items.length===1)return await deliver(ctx,items[0])
   if(sessions.size>=500)sessions.delete(sessions.keys().next().value)
   sessions.set(owner,{items,until:now+ttl})
-  return ctx.reply('🎵 *'+command.toUpperCase()+' — RESULTADOS*\n\n'+items.map((x,i)=>(i+1)+'. '+x.title+(x.duration?' • '+x.duration:'')).join('\n')+'\n\nEscolha com '+ctx.prefix+command+' 1 até '+items.length+'.\nSeleção válida por 5 minutos.')
+  const source=service==='spotify' && items[0].service==='youtube'?' (YouTube)':''
+  return ctx.reply('🎵 *'+command.toUpperCase()+' — RESULTADOS'+source+'*\n\n'+items.map((x,i)=>(i+1)+'. '+x.title+(x.duration?' • '+x.duration:'')).join('\n')+'\n\nEscolha com '+ctx.prefix+command+' 1 até '+items.length+'.\nSeleção válida por 5 minutos.')
  }catch(e){console.error(service,e.code||e.name);return ctx.reply(service==='youtube'?'A busca no YouTube falhou. Envie o link direto com '+ctx.prefix+command+' para tentar o download.':'Não consegui consultar o Spotify agora.')}
 }
 function clear(){sessions.clear();if(!fs.existsSync(cache)||!fs.lstatSync(cache).isDirectory()||fs.lstatSync(cache).isSymbolicLink())return 0;let n=0;for(const e of fs.readdirSync(cache,{withFileTypes:true})){if(e.isFile()){fs.unlinkSync(path.join(cache,e.name));n++}}return n}

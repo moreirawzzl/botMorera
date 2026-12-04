@@ -22,7 +22,7 @@ const descriptions = {
   oraculo:'Responde perguntas com a sabedoria duvidosa do oráculo do caos.',
   tribunal:'Julga uma pessoa marcada por crimes completamente bobos. Ex.: .tribunal @pessoa',
   caos:'Sorteia um acontecimento absurdo para animar a conversa.',
-  spotify:'Pesquisa até cinco faixas e envia link e prévia quando disponível. Ex.: .spotify nome da música',
+  spotify:'Pesquisa até cinco faixas e envia o áudio via YouTube. Escolha com .spotify 1. Ex.: .spotify nome da música',
   limparmusicas:'Limpa pesquisas e arquivos locais de músicas.',
   "info": "Mostra informações do bot.",
   "provavel": "Sorteia uma porcentagem. Ex.: .provavel ganhar hoje",
