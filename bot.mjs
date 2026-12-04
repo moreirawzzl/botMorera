@@ -1,6 +1,7 @@
 import {publicPrivateCommand,createExitFeedback} from './private-feedback.mjs'
 import {GROUP_URL} from './sticker-brand.mjs'
 import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
+import {parseFigAudioArgs,clipDuration} from './figaudio-cut.mjs'
 import {namedRequest} from './message-ingress.mjs'
 import {startCommandReaction} from './command-reactions.mjs'
 import {createQuotedMediaCache} from './call-sticker-media.mjs'
@@ -141,7 +142,7 @@ async function responderTexto(sock, jid, texto, solicitacao) {
   await sock.sendMessage(jid, { text: texto }, solicitacao ? { quoted: solicitacao } : {})
 }
 
-async function processarVideo(sock, m, jid, vigente, solicitacao, link) {
+async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 0) {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'figsom-'))
   try {
     console.log('Baixando video...')
@@ -158,13 +159,17 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link) {
     }
 
     const total = await duracao(entrada)
-    const segundos = Math.max(1, Math.min(DURACAO_MAXIMA, total || DURACAO_MAXIMA))
+    const segundos = clipDuration(total, start, DURACAO_MAXIMA)
+    if (!segundos) {
+      if (vigente()) await responderTexto(sock, jid, total > 0 ? 'O segundo inicial precisa ser menor que a duração do vídeo ('+total.toFixed(1)+'s).' : 'Não consegui verificar a duração desse vídeo. Tente sem informar um segundo inicial.', solicitacao)
+      return
+    }
 
-    console.log(`Convertendo (${segundos.toFixed(1)}s)...`)
+    console.log(`Convertendo (${start}s até ${(start+segundos).toFixed(1)}s)...`)
     const oggPath = path.join(pasta, 'audio.ogg')
     const webpPath = path.join(pasta, 'figurinha.webp')
-    await gerarAudio(entrada, oggPath, segundos)
-    const webp = brandSticker(await gerarFigurinha(entrada, webpPath, segundos, LIMITE_FIGURINHA))
+    await gerarAudio(entrada, oggPath, segundos, start)
+    const webp = brandSticker(await gerarFigurinha(entrada, webpPath, segundos, LIMITE_FIGURINHA, start))
     const ogg = fs.readFileSync(oggPath)
     const segundosAudio = Math.max(1, Math.round(await duracao(oggPath)))
 
@@ -282,7 +287,7 @@ async function iniciar() {
         }
         const video = pedido.video && Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.video, 'base64'))
         const panelStarted=Date.now();
-        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao, pedido.link).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
+        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao, pedido.link, pedido.start ?? 0).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
         if (!vigente()) return
         if (enviada && pedido.offline) {
           delete pedido.video
@@ -291,7 +296,7 @@ async function iniciar() {
           salvar()
         }
       } else if (!pedido.aviso) {
-        await responderTexto(sock, pedido.jid, 'Responda a um vídeo com '+prefixo(pedido.jid)+'figaudio, use o comando na legenda ou envie '+prefixo(pedido.jid)+'figaudio <link do vídeo>.', solicitacao)
+        await responderTexto(sock, pedido.jid, 'Responda a um vídeo com '+prefixo(pedido.jid)+'figaudio, use o comando na legenda ou envie '+prefixo(pedido.jid)+'figaudio <link do vídeo> [segundo inicial]. Exemplo: '+prefixo(pedido.jid)+'figaudio <link> 25.', solicitacao)
       }
       if (pedido.aviso) {
         await responderTexto(sock, pedido.jid, 'Desculpa, estava off, toma sua figurinha!', solicitacao)
@@ -503,11 +508,21 @@ async function iniciar() {
           video = { key, message: citado }
         }
       }
+      const args = comando.slice(prefix.length).trim().replace(/^\S+\s*/,'')
+      const cut = parseFigAudioArgs(args, { hasVideo: Boolean(video), quotedLink: stickerLink('',conteudo.extendedTextMessage?.contextInfo?.quotedMessage) })
+      if (!cut) {
+        registro.pedidos[chave] = null
+        salvar()
+        const finishReaction = reactCommand(m,'figaudio')
+        try { await responderTexto(sock,jid,'Use '+prefix+'figaudio <link> 25 ou '+prefix+'figaudio 00:25 respondendo a um vídeo. Informe apenas um link e um segundo inicial válido.',m) } finally { void finishReaction(true) }
+        continue
+      }
       registro.pedidos[chave] = {
         jid,
         offline: !conectadoEm || horario < conectadoEm,
         solicitacao: Buffer.from(Baileys.proto.WebMessageInfo.encode(m).finish()).toString('base64'),
-        link: !video ? stickerLink(comando.slice(prefix.length).trim().replace(/^\S+\s*/,''),conteudo.extendedTextMessage?.contextInfo?.quotedMessage) : undefined,
+        link: cut.link,
+        start: cut.start,
         video: video && Buffer.from(Baileys.proto.WebMessageInfo.encode(video).finish()).toString('base64')
       }
       salvar()
@@ -538,4 +553,5 @@ if (process.argv.includes('--limpar-pedidos')) {
 }
 
 startPlayerBridge();
+
 

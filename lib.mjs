@@ -1,3 +1,4 @@
+import {clipInputArgs} from './figaudio-cut.mjs'
 import * as Baileys from '@whiskeysockets/baileys'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -162,9 +163,9 @@ export async function duracao(arquivo) {
 }
 
 // Audio em opus/ogg, com as opcoes que fazem o som tocar na figurinha
-export async function gerarAudio(entrada, saida, segundos) {
+export async function gerarAudio(entrada, saida, segundos, start = 0) {
   await ffmpeg([
-    '-i', entrada,
+    ...clipInputArgs(entrada, start),
     '-t', String(segundos),
     '-vn',
     '-c:a', 'libopus',
@@ -180,7 +181,7 @@ export async function gerarAudio(entrada, saida, segundos) {
 }
 
 // Figurinha animada 512x512, reduz qualidade ate caber no limite
-export async function gerarFigurinha(entrada, saida, segundos, limiteBytes) {
+export async function gerarFigurinha(entrada, saida, segundos, limiteBytes, start = 0) {
   const tentativas = [
     { fps: 15, q: 60 },
     { fps: 12, q: 45 },
@@ -190,7 +191,7 @@ export async function gerarFigurinha(entrada, saida, segundos, limiteBytes) {
   ]
   for (const t of tentativas) {
     await ffmpeg([
-      '-i', entrada,
+      ...clipInputArgs(entrada, start),
       '-t', String(segundos),
       '-vf', `fps=${t.fps},scale=512:512:force_original_aspect_ratio=increase,crop=512:512`,
       '-c:v', 'libwebp',
@@ -205,3 +206,4 @@ export async function gerarFigurinha(entrada, saida, segundos, limiteBytes) {
   }
   throw new Error('Nao consegui deixar a figurinha pequena o bastante. Tente um video mais curto.')
 }
+

@@ -35,7 +35,7 @@ manager.carregarPlugins()
 registerExtras(manager)
 manager.commands.set('ia',{name:'ia',category:'inteligencia-ia',description:'Conversa com IA. Use ia on/off ou ia sua pergunta.',execute:ia.execute})
 manager.commands.set('limites',{name:'limites',category:'admin',description:'Administra limites diários e comandos por membro.',execute:manageMember})
-manager.commands.set('figaudio', { name: 'figaudio', description: 'Cria figurinha com som', category: 'cmds-aleatorios' })
+manager.commands.set('figaudio', { name: 'figaudio', description: 'Cria figurinha com som. Use figaudio <link> [segundo inicial] ou responda a um vídeo com figaudio 00:25.', category: 'cmds-aleatorios' })
 const canonicalName=name=>manager.ObterComando(name)?.originalName||manager.ObterComando(name)?.name||name;
 const commandDisabled=(disabled,name)=>disabled.some(k=>canonicalName(k)===canonicalName(name));
 
@@ -270,3 +270,4 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
 }
 
 export async function boasVindas(sock,event){return deliverWelcome(sock,event);}
+
