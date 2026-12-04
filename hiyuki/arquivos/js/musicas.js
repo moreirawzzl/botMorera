@@ -135,7 +135,12 @@ async function downloadYouTube(ctx,item){
    }
    filter+=' & availability=public'
   }
-  const download=(credentials)=>runDownloader(['--ignore-config','--no-playlist',...credentials,'--match-filters',filter,'--no-progress','--max-filesize','64M','-f',video?'best[ext=mp4][height<=480]/best[height<=480]':'bestaudio[ext=m4a]/bestaudio/best','-o',path.join(dir,'audio.%(ext)s'),'--',url],{timeout:120000,maxBuffer:8*1024*1024,windowsHide:true})
+  // O bot converte o arquivo para o WhatsApp. Prefira uma faixa direta e evite
+  // que o yt-dlp tente corrigir o contêiner com outro FFmpeg antes dessa etapa.
+  const format=video
+   ? 'best[ext=mp4][height<=480][protocol=https]/best[ext=mp4][height<=480]/best[height<=480]'
+   : 'bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]/bestaudio[ext=m4a]/bestaudio/best'
+  const download=(credentials)=>runDownloader(['--ignore-config','--no-playlist',...credentials,'--match-filters',filter,'--no-progress','--fixup','never','--max-filesize','64M','-f',format,'-o',path.join(dir,'audio.%(ext)s'),'--',url],{timeout:120000,maxBuffer:8*1024*1024,windowsHide:true})
   let result
   try{result=await download(authentication)}
   catch(error){
