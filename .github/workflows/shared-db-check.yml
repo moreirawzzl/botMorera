@@ -43,3 +43,5 @@ jobs:
       - run: node --test test/amigosecreto.test.mjs
 
       - run: node --test test/moderation-calls.test.mjs
+
+      - run: node --test test/call-sticker-media.test.mjs

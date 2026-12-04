@@ -1,3 +1,4 @@
+import {createQuotedMediaCache} from './call-sticker-media.mjs'
 import {handleCalls} from './call-guard.mjs'
 import {brandSticker} from './sticker-brand.mjs'
 import {createInventoryGate} from './panel-inventory.mjs'
@@ -28,7 +29,7 @@ import path from 'path'
 import { fileURLToPath } from 'node:url'
 import {
   aplicarPatchEncode, montarCampo134, verificarFfmpeg,
-  temAudio, duracao, gerarAudio, gerarFigurinha
+  temAudio, duracao, gerarAudio, gerarFigurinha, audioDaFigurinha
 } from './lib.mjs'
 
 suppressSignalKeyLogs()
@@ -232,6 +233,7 @@ async function iniciar() {
   const sock = makeWASocket({ auth: state, logger, ...(version?{version}:{}) })
   let conectadoEm,closed=false,openedAt=0
   sock.paneleiroInventory=()=>manualInventory(sock)
+  sock.paneleiroQuotedMedia=createQuotedMediaCache({normalize:Baileys.normalizeMessageContent,soundOf:audioDaFigurinha})
   const sendOriginal = sock.sendMessage.bind(sock)
   const relayOriginal = sock.relayMessage.bind(sock)
   // Keep both connections alive, but allow replies only from the session assigned to each group.
@@ -375,6 +377,7 @@ async function iniciar() {
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
       if(ativo!==sock){debugMessage('ignorado: socket não ativo');continue;}
+      if(aoVivo&&!historico)try{sock.paneleiroQuotedMedia.remember(m)}catch{}
       if(!jid?.endsWith('@g.us')){
         const direct=jid?.endsWith('@s.whatsapp.net')||jid?.endsWith('@lid');
         const incoming=conteudo&&(typeof texto==='string'||['imageMessage','videoMessage','audioMessage','stickerMessage','documentMessage','contactMessage','locationMessage'].some(k=>conteudo[k]));
