@@ -10,7 +10,7 @@ const enc=encodeURIComponent
 function need(v,msg){if(!v)throw new ApiError(msg);return v}
 function input(q,max=100){q=String(q||'').trim();if(!q||q.length>max)throw new ApiError('Informe uma consulta de até '+max+' caracteres.');return q}
 const digits=q=>String(q||'').replace(/\D/g,'')
-const origins={tracking:'https://api.pacotevicio.dev',brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br',ibge:'https://servicodados.ibge.gov.br'}
+const origins={espn:'https://site.api.espn.com',fipe:'https://fipe.parallelum.com.br',tracking:'https://api.pacotevicio.dev',brasil:'https://brasilapi.com.br',food:'https://world.openfoodfacts.org',books:'https://openlibrary.org',football:'https://api.football-data.org',tv:'https://api.tvmaze.com',games:'https://www.gamerpower.com',wiki:'https://pt.wikipedia.org',github:'https://api.github.com',vercel:'https://api.vercel.com',npm:'https://registry.npmjs.org',sptrans:'https://api.olhovivo.sptrans.com.br',ibge:'https://servicodados.ibge.gov.br'}
 const budget={tracking:5,football:9,github:25,sptrans:15,ibge:12,food:30,books:20,tv:18,brasil:30,games:12,wiki:20,npm:20,vercel:15}
 function metric(provider){if(!stats.has(provider))stats.set(provider,{calls:0,ok:0,errors:0,hits:0,last:null});return stats.get(provider)}
 async function bounded(res){
@@ -28,7 +28,7 @@ async function call(provider,path,{ttl=60000,headers={},method='GET',key=path,ra
   m.calls++;m.last=new Date().toISOString()
   try{
    const res=await fetch(url,{method,headers:{'Accept':'application/json','User-Agent':'Bot-Paneleiro/1.0 (WhatsApp utility bot)',...headers},signal:AbortSignal.timeout(9000),redirect:'error'})
-   if(res.status===404)throw new ApiError('Não encontrado.')
+   if(res.status===404)throw Object.assign(new ApiError('Não encontrado.'),{status:404})
    if(res.status===401||res.status===403)throw new ApiError('API sem autorização ou recurso não incluído no plano.')
    if(res.status===429)throw new ApiError('Limite do provedor atingido. Tente mais tarde.')
    if(!res.ok)throw new ApiError('Serviço indisponível (HTTP '+res.status+').')
@@ -54,6 +54,46 @@ async function footballMatches(q,results=false){
  const d=today();const range=results?'?dateFrom='+d+'&dateTo='+d+'&status=FINISHED':'?dateFrom='+d+'&dateTo='+d
  const a=await football('/competitions/BSA/matches'+range,60000)
  return lines(a.matches,m=>safeText(m.homeTeam?.shortName||m.homeTeam?.name)+' '+(m.score?.fullTime?.home??'–')+' × '+(m.score?.fullTime?.away??'–')+' '+safeText(m.awayTeam?.shortName||m.awayTeam?.name)+' · '+date(m.utcDate)+' · '+safeText(m.status),15)
+}
+const footballCommands=new Set(['brasileirao','artilheiros','placar','jogoshoje'])
+async function espnFootball(name){
+ const league='/sports/soccer/bra.1/'
+ const load=(version,resource)=>call('espn',version+league+resource,{ttl:120000})
+ if(name==='brasileirao'){
+  const data=await load('/apis/v2','standings')
+  const rows=data.children?.[0]?.standings?.entries
+  return lines(rows,team=>{
+   const stat=key=>team.stats?.find(s=>s.name===key)?.displayValue??'—'
+   return stat('rank')+'. '+safeText(team.team?.displayName)+' — '+stat('points')+' pts · '+stat('gamesPlayed')+' J'
+  },20)
+ }
+ if(name==='artilheiros'){
+  const data=await load('/apis/site/v2','statistics')
+  return lines(data.stats?.find(s=>s.name==='goalsLeaders')?.leaders,
+   player=>safeText(player.athlete?.displayName)+' — '+player.value+' gols',10)
+ }
+ const day=today()
+ const data=await load('/apis/site/v2','scoreboard?dates='+day.replaceAll('-',''))
+ const games=(data.events||[]).filter(e=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(e.date))===day)
+ return lines(games.filter(e=>name!=='placar'||e.status?.type?.completed),e=>{
+  const teams=e.competitions?.[0]?.competitors||[]
+  const team=side=>teams.find(t=>t.homeAway===side)
+  const score=t=>e.status?.type?.state==='pre'?'–':(t?.score??'–')
+  const home=team('home'),away=team('away')
+  return safeText(home?.team?.displayName)+' '+score(home)+' × '+score(away)+' '+safeText(away?.team?.displayName)+' · '+date(e.date)
+ },15)
+}
+async function alternateFipe(code){
+ for(const type of ['cars','motorcycles','trucks']){
+  const path='/api/v2/'+type+'/'+code+'/years'
+  let years
+  try{years=await call('fipe',path,{ttl:86400000})}
+  catch(e){if(e.status===404)continue;throw e}
+  if(!Array.isArray(years)||!years.length)continue
+  const rows=await Promise.all(years.slice(0,6).map(year=>call('fipe',path+'/'+enc(year.code),{ttl:86400000})))
+  return lines(rows,v=>safeText(v.brand)+' '+safeText(v.model)+' · '+safeText(v.modelYear)+' '+safeText(v.fuel)+'\n'+safeText(v.price)+' · '+safeText(v.referenceMonth),6)
+ }
+ throw new ApiError('Código FIPE não encontrado.')
 }
 async function show(q){const data=await call('tv','/singlesearch/shows?q='+enc(input(q)),{ttl:3600000});return need(data,'Série não encontrada.')}
 async function gameList(platform){
@@ -94,5 +134,21 @@ const specs={
 }
 const ownerOnly=new Set(['commits','deploy','ci','statusapi','apistats','servidor'])
 const descriptions={cnpj:'Consulta dados públicos de empresas. Ex.: .cnpj 00000000000191',fipe:'Consulta preço pelo código FIPE. Ex.: .fipe 001004-9',feriados:'Lista feriados nacionais; ano opcional.',banco:'Consulta banco por código ou nome.',selic:'Consulta taxa Selic.',isbn:'Consulta livro por ISBN.',produto:'Consulta produto pelo código de barras.',onibus:'Consulta ônibus por cidade/UF e linha. Ex.: .onibus Diadema/SP | 25DP',livro:'Busca livros e autores.',brasileirao:'Classificação da Série A.',jogoshoje:'Jogos de hoje da Série A.',placar:'Resultados concluídos de hoje da Série A.',artilheiros:'Artilharia da Série A.',serie:'Busca informações de séries.',episodio:'Consulta próximo episódio anunciado.',jogosgratis:'Ofertas de jogos gratuitos.',steamgratis:'Ofertas gratuitas da Steam.',epicgratis:'Ofertas gratuitas da Epic.',wiki:'Pesquisa na Wikipédia.',github:'Consulta perfil público do GitHub.',repo:'Consulta repositório público dono/repositorio.',commits:'Últimos commits: bot, site ou adega.',deploy:'Status de publicação: site ou adega.',ci:'Resultados dos testes: bot, site ou adega.',statusapi:'Testa serviços externos configurados.',npm:'Consulta pacote npm.',apistats:'Contadores de consumo das APIs.',servidor:'Uptime e memória do bot.'}
-function plugin(name){return {name,description:descriptions[name],async execute(c){if(ownerOnly.has(name)&&!c.isDono)return c.reply('Comando exclusivo do dono do BOT PANELEIRO.');const [label,source,fn]=specs[name];try{return await c.reply(render(c,label,await fn(String(c.q||'').trim()),source))}catch(e){return c.reply(render(c,label,e instanceof ApiError?e.message:'Consulta indisponível. Tente novamente.'))}}}}
+function plugin(name){
+ return {name,description:descriptions[name],async execute(c){
+  if(ownerOnly.has(name)&&!c.isDono)return c.reply('Comando exclusivo do dono do BOT PANELEIRO.')
+  const [label,source,fn]=specs[name]
+  const query=String(c.q||'').trim()
+  try{
+   let body, attribution=source
+   try{body=await fn(query)}
+   catch(error){
+    if(footballCommands.has(name)){body=await espnFootball(name);attribution='ESPN'}
+    else if(name==='fipe' && /^\d{6}-\d$/.test(query)){body=await alternateFipe(query);attribution='FIPE / Parallelum'}
+    else throw error
+   }
+   return c.reply(render(c,label,body,attribution))
+  }catch(e){return c.reply(render(c,label,e instanceof ApiError?e.message:'Consulta indisponível. Tente novamente.'))}
+ }}
+}
 module.exports={plugin,call,render,safeText,project,specs,ownerOnly}

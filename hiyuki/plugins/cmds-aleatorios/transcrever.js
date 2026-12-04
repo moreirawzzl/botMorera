@@ -1,3 +1,4 @@
+const {translate}=require('../../arquivos/js/traducao')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {execFile}=require('node:child_process'),{promisify}=require('node:util')
 const exec=promisify(execFile)
@@ -40,9 +41,8 @@ module.exports={name:'transcrever',description:'Transcreve áudio marcado com Wh
   const chunks=result.match(/[\s\S]{1,1800}(?:\s|$)|[\s\S]{1,1800}/g)||[result]
   const translations=[]
   for(const chunk of chunks.slice(0,10)){
-   const r=await fetch(new URL('translate',base.replace(/\/?$/,'/')),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:chunk,source:langs[0],target:langs[1],format:'text',api_key:process.env.LIBRETRANSLATE_KEY||undefined}),signal:AbortSignal.timeout(30000)})
-   if(!r.ok)throw Error('LibreTranslate HTTP '+r.status)
-   const d=await r.json();if(!d.translatedText)throw Error('Tradução vazia');translations.push(d.translatedText)
+   try{translations.push(await translate(chunk,langs[0],langs[1]))}
+   catch{return c.reply('O áudio foi transcrito, mas o serviço de tradução está indisponível.')}
   }
   return c.reply('🌐 *TRADUÇÃO DO ÁUDIO ('+langs.join(' → ')+')*\n\n'+translations.join(' ').slice(0,8000))
  }

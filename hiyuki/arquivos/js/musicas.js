@@ -99,9 +99,18 @@ async function youtube(q){
   return stdout.trim().split('\n').filter(Boolean).slice(0,5).map(line=>JSON.parse(line)).filter(x=>/^[\w-]{11}$/.test(x.id)).map(x=>({title:x.title||'Vídeo do YouTube',url:'https://www.youtube.com/watch?v='+x.id,service:'youtube'}))
 }
 async function spotify(q){
- const t=await spotifyToken(),headers={Authorization:'Bearer '+t}
  let id
- try{const u=new URL(q);if(u.hostname==='open.spotify.com')id=u.pathname.match(/\/track\/([A-Za-z0-9]+)/)?.[1]}catch{}
+ try{
+  const u=new URL(q)
+  if(u.hostname==='open.spotify.com')id=u.pathname.match(/^\/(?:intl-[a-z]+\/)?track\/([A-Za-z0-9]{22})\/?$/i)?.[1]
+ }catch{}
+ if(!process.env.SPOTIFY_CLIENT_ID || !process.env.SPOTIFY_CLIENT_SECRET){
+  if(!id)return [{title:'Abrir busca no Spotify: '+q,url:'https://open.spotify.com/search/'+encodeURIComponent(q)}]
+  const url='https://open.spotify.com/track/'+id
+  const data=await json('https://open.spotify.com/oembed?'+new URLSearchParams({url}))
+  return [{title:data.title||'Faixa no Spotify',url}]
+ }
+ const t=await spotifyToken(),headers={Authorization:'Bearer '+t}
  const r=await json(id?'https://api.spotify.com/v1/tracks/'+id:'https://api.spotify.com/v1/search?'+new URLSearchParams({q,type:'track',limit:'5'}),{headers})
  return (id?[r]:r.tracks?.items||[]).slice(0,5).map(x=>({title:x.name+' — '+x.artists.map(a=>a.name).join(', '),url:x.external_urls.spotify,preview:x.preview_url}))
 }

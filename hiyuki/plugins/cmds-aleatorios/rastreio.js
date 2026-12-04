@@ -13,9 +13,9 @@ function summarize(d){
 }
 module.exports={name:'rastreio',aliases:['rastrear','encomenda'],description:'Consulta situação de uma encomenda pelo código de rastreio, no privado.',async execute(c){
  const prefix=c.prefix||'.'
- if(c.isGroup)return c.reply('📦 Para preservar os dados da encomenda, use '+prefix+'rastreio CÓDIGO no privado do bot. Não envie códigos de rastreio no grupo.')
+ if(c.isGroup)return c.reply('📦 Para preservar os dados da encomenda, use '+'.rastreio CÓDIGO no privado do bot. Não envie códigos de rastreio no grupo.')
  const code=codeFrom(c.q);if(!code)return c.reply('Use '+prefix+'rastreio seguido do código de rastreamento (somente encomendas suas ou autorizadas).')
- const token=process.env.BOT_TRACKING_TOKEN;if(!token)return c.reply('📦 Rastreio ainda não configurado pelo dono do bot.')
+ const token=process.env.BOT_TRACKING_TOKEN;if(!token)return c.reply('📦 A consulta automática ainda precisa de configuração. Para encomendas dos Correios, consulte https://rastreamento.correios.com.br/')
  const key=createHash('sha256').update(String(c.sender)+'\0'+code).digest('hex'),now=Date.now()
  for(const [k,v] of cache)if(v.until<=now)cache.delete(k)
  if(cache.has(key))return c.reply(api.render(c,'📦 Rastreamento',cache.get(key).text))

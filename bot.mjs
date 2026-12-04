@@ -378,7 +378,20 @@ async function iniciar() {
       if(!jid?.endsWith('@g.us')){
         const direct=jid?.endsWith('@s.whatsapp.net')||jid?.endsWith('@lid');
         const incoming=conteudo&&(typeof texto==='string'||['imageMessage','videoMessage','audioMessage','stickerMessage','documentMessage','contactMessage','locationMessage'].some(k=>conteudo[k]));
-        if(direct&&incoming&&aoVivo&&!historico&&!m.key.fromMe){const now=Date.now(),key=jid+'/'+m.key.id;if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value);try{await sock.sendMessage(jid,{text:'👋 Olá! Sou o BOT Paneleiro.\n\nMeus comandos funcionam apenas em grupos. Entre no grupo oficial:\nhttps://chat.whatsapp.com/KGvIx3xCT3WE3wfMuLIOLd'},{quoted:m});}catch(e){privateNotices.delete(jid);console.error('Aviso privado:',e.message);}}}
+        if (direct && aoVivo && !historico && !m.key.fromMe && comando.startsWith(prefixo(jid))) {
+          const name = comando.slice(prefixo(jid).length).trim().split(/\s+/,1)[0].toLowerCase()
+          if (['rastreio','rastrear','encomenda'].includes(name)) {
+            const key = jid+'/'+m.key.id
+            if (recentes.has(key)) continue
+            recentes.add(key)
+            if (recentes.size>4096) recentes.delete(recentes.values().next().value)
+            if (!(await isRemoteBlocked(sock,m.key,donosJid))) {
+              await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos)
+            }
+            continue
+          }
+        }
+        if(direct&&incoming&&aoVivo&&!historico&&!m.key.fromMe){const now=Date.now(),key=jid+'/'+m.key.id;if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value);try{await sock.sendMessage(jid,{text:'👋 Olá! Sou o BOT Paneleiro.\n\nAqui no privado você pode usar .rastreio. Os demais comandos funcionam em grupos. Entre no grupo oficial:\nhttps://chat.whatsapp.com/KGvIx3xCT3WE3wfMuLIOLd'},{quoted:m});}catch(e){privateNotices.delete(jid);console.error('Aviso privado:',e.message);}}}
         continue;
       }
       if(!responde(jid))continue

@@ -15,3 +15,30 @@ test('cache, fixed host, and validation; no live provider or secret required',as
  try{let text;const c={q:'',reply:t=>{text=t}};await api.plugin('selic').execute(c);await api.plugin('selic').execute(c);assert.equal(hits,1);assert.match(text,/12%/);await api.plugin('cnpj').execute({...c,q:'123'});assert.equal(hits,1);assert.match(text,/14 dígitos/);await assert.rejects(api.call('brasil','//evil.example/x'));assert.equal(hits,1)}finally{global.fetch=original}
 })
 test('markup and provider error handling',()=>{assert.equal(api.safeText('<b>Oi</b> *teste*'),'Oi teste');assert.match(api.render({},'Teste','ok'),/BOT PANELEIRO/)})
+
+test('CEP usa a BrasilAPI quando o ViaCEP falha',async t=>{
+ const urls=[]
+ t.mock.method(globalThis,'fetch',async url=>{
+  urls.push(String(url))
+  return urls.length===1?new Response(null,{status:503}):Response.json({city:'Diadema',state:'SP',cep:'09910000'})
+ })
+ const cep=require('../hiyuki/plugins/cmds-aleatorios/cep.js')
+ const reply=await cep.execute({q:'09910-000',reply:x=>x})
+ assert.match(reply,/Diadema - SP/)
+ assert.equal(urls[1],'https://brasilapi.com.br/api/cep/v2/09910000')
+})
+
+test('tradução mantém o caminho do servidor sem duplicar /translate',async t=>{
+ const original=process.env.LIBRETRANSLATE_URL
+ t.after(()=>{if(original===undefined)delete process.env.LIBRETRANSLATE_URL;else process.env.LIBRETRANSLATE_URL=original})
+ const {translate}=require('../hiyuki/arquivos/js/traducao')
+ t.mock.method(globalThis,'fetch',async (url,options)=>{
+  assert.equal(url.href,'https://example.org/api/translate')
+  assert.equal(JSON.parse(options.body).source,'pt')
+  return Response.json({translatedText:'hello'})
+ })
+ for(const path of ['/api','/api/','/api/translate','/api/translate/']){
+  process.env.LIBRETRANSLATE_URL='https://example.org'+path
+  assert.equal(await translate('oi','pt','en'),'hello')
+ }
+})
