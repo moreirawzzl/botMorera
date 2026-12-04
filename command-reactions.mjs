@@ -3,6 +3,7 @@
 const groups=[
  ['🎵','play youtube mp4 spotify shazam identificarmusica letra tomp3 musica limparmusicas'],
  ['🎨','figaudio fig sticker s figurinha figu figfrase frase quote toimg togif roubar brat emojimix autosticker gartic desenho'],
+ ['🐂','corno rankcorno addpontocorno addcorno tirarpontocorno tirarcorno tirarpontoscorno removercorno'],
  ['🐾','adotarpet meupet alimentarpet aguapet daraguapet beberpet banhopet brincarpet'],
  ['🧠','akinator adivinhepersonagem quiz termo anagrama forca charada enigma adivinhe'],
  ['🎮','velha jogodavelha blackjack truco detetive uno stop memoria cacapalavras bandeira jogar investigar pista interrogar acusar comprar dobrar separar parar aceitar cancelar correr aumentar pedir desistir'],
@@ -40,3 +41,4 @@ export function startCommandReaction(sock,message,command){
   return failed===true?sendCommandReaction(sock,message.key,'❌'):first
  }
 }
+

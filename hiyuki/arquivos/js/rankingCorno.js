@@ -71,4 +71,20 @@ function duel(groupId,attacker,target,now=Date.now()){
   if(!result.error)save(data)
   return result
 }
-module.exports = { add, ranking, duel, applyDuel }
+// Only alter a single member's score in this group. Preserve the duel cooldown.
+function applyRemove(data,groupId,id,amount){
+  if(!Number.isSafeInteger(amount)||amount<1)return {error:'Informe uma quantidade inteira positiva de pontos.'}
+  if(typeof groupId!=='string'||!/^\d+(?:-\d+)?@g\.us$/.test(groupId)||typeof id!=='string'||!/^\d+@(lid|s\.whatsapp\.net)$/.test(id))return {error:'Participante ou grupo inválido.'}
+  const scores=data[groupId]||{}
+  const current=Number.isSafeInteger(scores[id])&&scores[id]>0?scores[id]:0
+  const removed=Math.min(amount,current),score=current-removed
+  if(removed>0)scores[id]=score
+  return {id,amount:removed,score}
+}
+function remove(groupId,id,amount){
+  const data=load(),result=applyRemove(data,groupId,id,amount)
+  if(!result.error&&result.amount>0)save(data)
+  return result
+}
+module.exports = { add, ranking, duel, applyDuel, remove, applyRemove }
+

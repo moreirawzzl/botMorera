@@ -10,6 +10,7 @@ test('every accepted name receives a thematic or fallback reaction',()=>{
  assert.equal(reactionFor('adotarpet'),'🐾')
  assert.equal(reactionFor('hidetag'),'🛡️')
  assert.equal(reactionFor('rastreio'),'📦')
+ for(const name of ['tirarpontocorno','tirarcorno','tirarpontoscorno','removercorno'])assert.equal(reactionFor(name),'🐂')
 })
 test('completion leaves the reaction in place, with no empty text',async()=>{
  const sock=mock();const finish=startCommandReaction(sock,m,'play');await finish();await finish()
@@ -36,3 +37,4 @@ test('nothing sent for empty or unusable command key',async()=>{
  await startCommandReaction(sock,{key:{}},'play')()
  assert.equal(sock.calls.length,0)
 })
+

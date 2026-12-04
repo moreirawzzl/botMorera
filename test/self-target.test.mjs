@@ -10,7 +10,7 @@ test('chamada preserves nickname and adapts mentions without changing original e
  assert.equal(r.info.key,c.info.key)
 });
 test('numeric arguments remain numeric and self resolves in supported target slots',()=>{
- for(const [cmd,raw,index] of [['addaura','eu 500',0],['tiraraura','eu 500',0],['addpontocorno','10 eu',1],['addpontos','eu 5',0],['perfil','EU',0],['limites','eu comandos 20',0],['premium','add eu',1],['chamadadel','membro eu',1]]){assert.equal(selfSlot(cmd,raw.split(' ')),index);assert.equal(selfTarget(cmd,ctx(raw)).ctx.args[index],'@5511999999999')}
+ for(const [cmd,raw,index] of [['addaura','eu 500',0],['tiraraura','eu 500',0],['addpontocorno','10 eu',1],['tirarpontocorno','10 eu',1],['tirarpontocorno','eu 10',0],['addpontos','eu 5',0],['perfil','EU',0],['limites','eu comandos 20',0],['premium','add eu',1],['chamadadel','membro eu',1]]){assert.equal(selfSlot(cmd,raw.split(' ')),index);assert.equal(selfTarget(cmd,ctx(raw)).ctx.args[index],'@5511999999999')}
 });
 test('text inputs and non-target positions never change',()=>{
  for(const [cmd,raw] of [['pesquisar','eu sou'],['frase','eu'],['regras','eu'],['statusgrupo','eu'],['lembrete','eu 10'],['chamadaadd','membro @123 eu'],['limites','@123 bloquear eu'],['premium','list eu']]){const c=ctx(raw);assert.equal(selfTarget(cmd,c).ctx,c)}
@@ -25,3 +25,4 @@ test('self challenges are rejected and no JID is fabricated',()=>{
  for(const cmd of ['corno','roubar','velha','batalha','duelojjk'])assert.match(selfTarget(cmd,ctx('eu')).error,/outro jogador/)
  assert.ok(selfTarget('perfil',{...ctx('eu'),sender:'invalid'}).error)
 });
+

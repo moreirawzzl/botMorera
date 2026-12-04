@@ -29,7 +29,7 @@ async function ready(){
  if(!process.env.BOT_SUPABASE_KEY||!process.env.BOT_DB_EMAIL||!process.env.BOT_DB_PASSWORD)throw Error('Credenciais compartilhadas ausentes');
  const rows=await request('/rest/v1/paneleiro_shared_state?id=eq.1&select=imported,revision');if(rows.length!==1||!rows[0].imported)throw Error('Banco não importado ou conta sem autorização');console.log('Supabase: banco compartilhado autorizado; revisão '+rows[0].revision);
 }
-const extra=new Set(['quote','frase','figfrase','device','perfil','chamada','chamadaadd','chamadadel','velha','ranking','pontos','addpontos','tirarpontos','apostarauravelha','blackjack','corno','rankcorno','addpontocorno','moeda','addaura','tiraraura','distribuiraura','roubaraura','daily','rankgrupo','rankaura','novaaura','rankgrupos','truco','adivinhepersonagem','desenho','adotarpet','meupet','alimentarpet','aguapet','banhopet','brincarpet','hidetag']);
+const extra=new Set(['quote','frase','figfrase','device','perfil','chamada','chamadaadd','chamadadel','velha','ranking','pontos','addpontos','tirarpontos','apostarauravelha','blackjack','corno','rankcorno','addpontocorno','tirarpontocorno','moeda','addaura','tiraraura','distribuiraura','roubaraura','daily','rankgrupo','rankaura','novaaura','rankgrupos','truco','adivinhepersonagem','desenho','adotarpet','meupet','alimentarpet','aguapet','banhopet','brincarpet','hidetag']);
 const sharedCommand=(name,category)=>category==='resenha'||extra.has(name);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function command(ctx,canonical,plugin){
@@ -49,3 +49,4 @@ async function command(ctx,canonical,plugin){
 }
 const inScope=()=>!!scope.getStore();
 module.exports={enabled,inScope,read,save,rank,count,ready,command,sharedCommand,rpc,request};
+
