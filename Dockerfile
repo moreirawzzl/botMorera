@@ -1,5 +1,6 @@
 FROM node:24-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git ca-certificates fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ffmpeg git ca-certificates fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/yt-dlp && /opt/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default]" && ln -s /opt/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp && yt-dlp --version
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
