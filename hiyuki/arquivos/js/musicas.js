@@ -16,6 +16,48 @@ function ytdlp(){
  }
  return 'yt-dlp'
 }
+// Hosts that only install npm dependencies may lack a system yt-dlp.
+let installing
+async function installDownloader(){
+ const assets={linux:{x64:'yt-dlp_linux',arm64:'yt-dlp_linux_aarch64'},win32:{x64:'yt-dlp.exe'}}
+ const asset=assets[process.platform]?.[process.arch]
+ if(!asset)throw Error('Instale yt-dlp para esta plataforma.')
+ const folder=path.join(process.env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'paneleiro')
+ const target=path.join(folder,asset)
+ if(fs.existsSync(target))return target
+ fs.mkdirSync(folder,{recursive:true})
+ const tmp=fs.mkdtempSync(path.join(folder,'install-'))
+ try{
+  const base='https://github.com/yt-dlp/yt-dlp/releases/latest/download/'
+  const sums=await fetch(base+'SHA2-256SUMS',{signal:AbortSignal.timeout(20000)})
+  if(!sums.ok)throw Error('Falha ao obter verificação do yt-dlp.')
+  const entry=(await sums.text()).split(/\r?\n/).map(line=>line.trim().split(/\s+\*?/)).find(parts=>parts[1]===asset)
+  if(!entry || !/^[a-f0-9]{64}$/i.test(entry[0]))throw Error('Verificação do yt-dlp indisponível.')
+  const binary=await fetch(base+asset,{signal:AbortSignal.timeout(120000)})
+  if(!binary.ok)throw Error('Falha ao obter yt-dlp.')
+  const file=path.join(tmp,asset)
+  const {pipeline}=require('node:stream/promises')
+  const hash=require('node:crypto').createHash('sha256')
+  await pipeline(binary.body,async function* (source){for await(const chunk of source){hash.update(chunk);yield chunk}},fs.createWriteStream(file,{mode:0o700}))
+  if(hash.digest('hex')!==entry[0])throw Error('Verificação do yt-dlp falhou.')
+  fs.renameSync(file,target)
+  return target
+ }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+}
+async function runDownloader(args,opts){
+ let exe=ytdlp()
+ async function invoke(){
+  try{return await run(exe,['--js-runtimes','node',...args],opts)}
+  catch(error){if(!/no such option: --js-runtimes/i.test(error.stderr||''))throw error;return run(exe,args,opts)}
+ }
+ try{return await invoke()}
+ catch(error){
+  if(error.code!=='ENOENT'||process.env.YTDLP_PATH)throw error
+  installing??=installDownloader().finally(()=>{installing=undefined})
+  exe=await installing
+  return invoke()
+ }
+}
 async function json(url,options={}) {
  const r=await fetch(url,{...options,signal:AbortSignal.timeout(15000)})
  if(!r.ok) throw Error('Serviço retornou HTTP '+r.status)
@@ -36,32 +78,25 @@ async function youtube(q){
  const key=process.env.YOUTUBE_API_KEY
  const id=youtubeId(q)
  if(/^https?:\/\//i.test(q)&&(!id||! /^[\w-]{11}$/.test(id)))throw Error('Use um link válido de vídeo do YouTube.')
- if(id&&!key){
+ if(id)return [{title:'Vídeo do YouTube',url:'https://www.youtube.com/watch?v='+id,service:'youtube'}]
+ if(key){
   try{
-   const mod=require('youtube-sr');const api=mod.default||mod.YouTube||mod
-   const v=await api.getVideo('https://www.youtube.com/watch?v='+id)
-   if(v?.title)return [{title:v.title,url:'https://www.youtube.com/watch?v='+id,duration:v.durationFormatted,service:'youtube'}]
-  }catch(e){console.log('Consulta alternativa yt-dlp:',e.code||e.name)}
+   const u=new URL('https://www.googleapis.com/youtube/v3/search')
+   u.search=new URLSearchParams({key,part:'snippet',q,type:'video',maxResults:'5'})
+   const r=await json(u)
+   const items=(r.items||[]).map(x=>({title:x.snippet.title,url:'https://www.youtube.com/watch?v='+x.id.videoId,service:'youtube'}))
+   if(items.length)return items
+  }catch{console.warn('[play] Busca pela API indisponível, tentando busca alternativa.')}
  }
- if(!id&&!key){
-  try{
+ try{
    const mod=require('youtube-sr');const api=mod.default||mod.YouTube||mod
    const results=await api.search(q,{limit:5,type:'video'})
    const items=results.filter(x=>/^[\w-]{11}$/.test(x.id)).slice(0,5).map(x=>({title:x.title||'Vídeo do YouTube',url:'https://www.youtube.com/watch?v='+x.id,duration:x.durationFormatted,service:'youtube'}))
    if(items.length)return items
   }catch(e){console.log('Pesquisa alternativa yt-dlp:',e.code||e.name)}
- }
- if(!key){
-  if(id&&!/^[\w-]{11}$/.test(id))throw Error('Link inválido.')
-  const target=id?'https://www.youtube.com/watch?v='+id:'ytsearch5:'+q.slice(0,250)
-  const {stdout}=await run(ytdlp(),['--ignore-config','--no-playlist','--flat-playlist','--dump-json','--skip-download','--',target],{timeout:45000,maxBuffer:4*1024*1024,windowsHide:true})
+  const target='ytsearch5:'+q.slice(0,250)
+  const {stdout}=await runDownloader(['--ignore-config','--no-playlist','--flat-playlist','--dump-json','--skip-download','--',target],{timeout:45000,maxBuffer:4*1024*1024,windowsHide:true})
   return stdout.trim().split('\n').filter(Boolean).slice(0,5).map(line=>JSON.parse(line)).filter(x=>/^[\w-]{11}$/.test(x.id)).map(x=>({title:x.title||'Vídeo do YouTube',url:'https://www.youtube.com/watch?v='+x.id,service:'youtube'}))
- }
- const base='https://www.googleapis.com/youtube/v3/'
- const u=new URL(base+(id?'videos':'search'))
- u.search=new URLSearchParams({key,part:'snippet',...(id?{id}:{q,type:'video',maxResults:'5'})})
- const r=await json(u)
- return (r.items||[]).slice(0,5).map(x=>({title:x.snippet.title,url:'https://www.youtube.com/watch?v='+(typeof x.id==='string'?x.id:x.id.videoId),service:'youtube'}))
 }
 async function spotify(q){
  const t=await spotifyToken(),headers={Authorization:'Bearer '+t}
@@ -75,25 +110,43 @@ async function downloadYouTube(ctx,item){
  if(!id||!/^[\w-]{11}$/.test(id))return ctx.reply('Link de vídeo inválido.')
  if(activeDownloads>=2)return ctx.reply('Conversor ocupado. Tente novamente em instantes.')
  activeDownloads++
- let dir
+ let dir,stage='consultar o vídeo no YouTube'
  try {
-  const executable=ytdlp()
   const url='https://www.youtube.com/watch?v='+id
   const opts={timeout:60000,maxBuffer:8*1024*1024,windowsHide:true}
-  const {stdout}=await run(executable,['--ignore-config','--no-playlist','--skip-download','--dump-single-json','--',url],opts)
+  const {stdout}=await runDownloader(['--ignore-config','--no-playlist','--skip-download','--dump-single-json','--',url],opts)
   const meta=JSON.parse(stdout)
-  if(meta.is_live||meta.live_status==='is_upcoming'||!Number.isFinite(meta.duration)||meta.duration<=0||meta.duration>360)return ctx.reply('Escolha um vídeo gravado de até 6 minutos.')
+  if(meta.is_live||meta.live_status==='is_upcoming'||meta.live_status==='is_live')return ctx.reply('Esse vídeo está ao vivo ou ainda vai estrear. Escolha uma gravação disponível.')
   dir=fs.mkdtempSync(path.join(os.tmpdir(),'bot-paneleiro-musica-'))
   const video=item.format==='mp4'
-  await ctx.reply('🎵 Preparando '+(video?'vídeo':'áudio')+': '+item.title)
-  await run(executable,['--ignore-config','--no-playlist','--no-progress','--max-filesize','25M','-f',video?'best[ext=mp4][height<=480]/best[height<=480]':'bestaudio','-o',path.join(dir,'audio.%(ext)s'),'--',url],{...opts,timeout:120000})
+  stage='baixar a mídia do YouTube'
+  await ctx.reply('🎵 Preparando '+(video?'vídeo':'áudio')+': '+(meta.title||item.title))
+  await runDownloader(['--ignore-config','--no-playlist','--no-progress','--max-filesize','64M','-f',video?'best[ext=mp4][height<=480]/best[height<=480]':'bestaudio[ext=m4a]/bestaudio/best','-o',path.join(dir,'audio.%(ext)s'),'--',url],{...opts,timeout:120000})
   const input=fs.readdirSync(dir).find(n=>/^audio\.[a-z0-9]+$/i.test(n)&&!/\.(part|ytdl)$/i.test(n))
-  if(!input)throw Error('Áudio não baixado.')
+  if(!input)return ctx.reply('O YouTube não entregou um arquivo dentro do limite de 64 MB.')
+  stage='converter a mídia'
   const {ffmpeg}=await import('../../../lib.mjs')
   const output=path.join(dir,video?'saida.mp4':'saida.mp3')
-  await ffmpeg(['-i',path.join(dir,input),...(video?['-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart']:['-vn','-c:a','libmp3lame','-b:a','128k']),output])
-  if(fs.statSync(output).size>16*1024*1024)throw Error('Áudio ultrapassa o limite de 16 MB.')
-  return await ctx.columbina.sendMessage(ctx.from,video?{video:fs.readFileSync(output),mimetype:'video/mp4'}:{audio:fs.readFileSync(output),mimetype:'audio/mpeg'},{quoted:ctx.info})
+  let mediaFile=output
+  let mime=video?'video/mp4':'audio/mpeg'
+  try{await ffmpeg(['-i',path.join(dir,input),...(video?['-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart']:['-vn','-c:a','libmp3lame','-b:a','128k']),output])
+  }catch(error){
+   if(video || !/\.m4a$/i.test(input))throw error
+   mediaFile=path.join(dir,input)
+   mime='audio/mp4'
+  }
+  stage='enviar o arquivo ao WhatsApp'
+  const size=fs.statSync(mediaFile).size
+  if(size>64*1024*1024)return ctx.reply('O arquivo convertido ultrapassou 64 MB.')
+  const media={url:mediaFile}
+  const payload=size>16*1024*1024
+   ? {document:media,mimetype:mime,fileName:'musica'+path.extname(mediaFile)}
+   : video?{video:media,mimetype:mime}:{audio:media,mimetype:mime}
+  return await ctx.columbina.sendMessage(ctx.from,payload,{quoted:ctx.info})
+ }catch(error){
+  const details=String(error.stderr||'').split(/\r?\n/).findLast(line=>line.includes('ERROR:'))||error.code||String(error.message||error.name).split('\n')[0]
+  console.error('[play]',stage,String(details).replace(/https?:\/\/\S+/g,'[url]').slice(0,360))
+  return ctx.reply('Não consegui '+stage+'. '+(stage==='enviar o arquivo ao WhatsApp'?'Tente o envio novamente.':'Você pode abrir a faixa aqui: '+item.url))
  }finally{activeDownloads--;if(dir)fs.rmSync(dir,{recursive:true,force:true})}
 }
 async function deliver(ctx,item){
@@ -122,7 +175,7 @@ async function execute(ctx,service,options={}){
   if(/^[1-5]$/.test(q)){
    const s=sessions.get(owner),item=s?.items[Number(q)-1]
    if(!item)return ctx.reply('Faça uma pesquisa primeiro. A seleção expira em 5 minutos.')
-   sessions.delete(owner);return await deliver(ctx,item)
+   return await deliver(ctx,item)
   }
   const items=await (service==='youtube'?youtube(q):spotify(q))
   if(!items.length)return ctx.reply('Nenhum resultado encontrado.')
@@ -132,7 +185,7 @@ async function execute(ctx,service,options={}){
   if(sessions.size>=500)sessions.delete(sessions.keys().next().value)
   sessions.set(owner,{items,until:now+ttl})
   return ctx.reply('🎵 *'+command.toUpperCase()+' — RESULTADOS*\n\n'+items.map((x,i)=>(i+1)+'. '+x.title+(x.duration?' • '+x.duration:'')).join('\n')+'\n\nEscolha com '+ctx.prefix+command+' 1 até '+items.length+'.\nSeleção válida por 5 minutos.')
- }catch(e){console.error(service,e.code||e.name);return ctx.reply('Não consegui processar o pedido. Confira a conexão, yt-dlp, FFmpeg e as credenciais do serviço.')}
+ }catch(e){console.error(service,e.code||e.name);return ctx.reply(service==='youtube'?'A busca no YouTube falhou. Envie o link direto com '+ctx.prefix+command+' para tentar o download.':'Não consegui consultar o Spotify agora.')}
 }
 function clear(){sessions.clear();if(!fs.existsSync(cache)||!fs.lstatSync(cache).isDirectory()||fs.lstatSync(cache).isSymbolicLink())return 0;let n=0;for(const e of fs.readdirSync(cache,{withFileTypes:true})){if(e.isFile()){fs.unlinkSync(path.join(cache,e.name));n++}}return n}
 module.exports={execute,clear}
