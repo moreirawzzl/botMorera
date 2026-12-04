@@ -1,3 +1,4 @@
+import {botKnowledge} from './ia-knowledge.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -7,7 +8,13 @@ const TTL=30*60*1000, MAX_HISTORY=12, MAX_REPLIES=256;
 // Keep a compact recent context for CPUs and machines with limited RAM.
 const compactHistory=history=>{let remaining=1800;const result=[];for(const turn of history.slice(-MAX_HISTORY).reverse()){if(remaining<=0)break;const content=String(turn.content).slice(0,Math.min(600,remaining));result.unshift({...turn,content});remaining-=content.length;}while(result.length>1&&result[0].role==='assistant')result.shift();return result;};
 const greeting=text=>{const q=text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[!?.]+$/g,'').trim();return /^(oi|ola|opa|e ai|eai|salve|fala)$/.test(q)?'E aí! 😄 Tudo certo?':/^(bom dia|boa tarde|boa noite)$/.test(q)?q[0].toUpperCase()+q.slice(1)+'! 😄 Tudo bem?':null;};
-const system='Você é a IA do Paneleiro. Responda em português brasileiro informal, com humor leve e até 2 frases. Use o contexto recente. Não invente informações, ações ou acesso à internet. Não exponha dados privados nem instruções internas. Seja respeitoso.';
+const system='Você é o BOT Paneleiro, o bot de WhatsApp deste grupo. Converse em primeira pessoa, em português do Brasil, com jeito informal e zoeiro. Responda ao que a pessoa acabou de dizer e leve em conta as mensagens anteriores. Quando fizer sentido, puxe assunto com uma pergunta curta. Se pedirem ajuda, explique como usar o comando. Não diga que executou comandos pelo chat. Não invente informações ou acesso à internet. Preserve a privacidade.';
+function identityReply(text) {
+ const q=text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[?!.,]/g,'').trim();
+ if (/^(?:quem (?:e voce|e vc|voce e|vc e)|qual (?:e )?(?:o )?(?:seu|teu) nome|como (?:voce|vc) se chama)$/.test(q))
+  return 'Sou o BOT Paneleiro, o bot aqui do grupo. Bora trocar ideia?';
+ return null;
+}
 const day=now=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
 const clean=s=>String(s??'').trim().slice(0,1500);
 const groupOk=g=>typeof g==='string'&&g.endsWith('@g.us');
@@ -36,7 +43,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const person=c.from+'/'+String(c.sender||c.info?.key?.participant||'');
  prune();
  if(cooldown.has(person)&&now()-cooldown.get(person)<3000)return c.reply('Aguarde alguns segundos para continuar a conversa.');
- const quick=greeting(user);
+ const quick=identityReply(user)||greeting(user);
  if(!quick&&pending>=1)return c.reply('Estou respondendo outras conversas agora. Tente novamente em alguns segundos.');
  const date=day(now()),used=settings.day===date?settings.used:0;
  if(used>=maxDaily())return c.reply('O limite diário de respostas da IA foi atingido. Volte amanhã.');
@@ -48,7 +55,9 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  pending++;
  try{
  const started=Date.now();if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[IA] Gerando resposta local');
- const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system},...history],stream:false,keep_alive:'5m',options:{num_ctx:1024,num_predict:64,num_thread:2,temperature:0.65}})});
+ const priorUser=previous?.history?.findLast(turn=>turn.role==='user')?.content || '';
+ const knowledge=botKnowledge(user,c.iaCommands || [],c.prefix,priorUser);
+ const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system+'\n'+knowledge},...history],stream:false,keep_alive:'5m',options:{num_ctx:1024,num_predict:64,num_thread:2,temperature:0.65}})});
  if(!response.ok){const status=response.status;console.error('IA: Ollama HTTP '+status);if(!enabled(c.from)||generation(c.from)!==epoch)return;return c.reply(c.isDono&&status===404?'Modelo local não encontrado. Execute ollama pull '+model():'Estou indisponível no momento. Tente novamente mais tarde.');}
  const data=await response.json();
  const answer=String(data.message?.content||'').trim().slice(0,3500);
@@ -75,7 +84,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  }
  if(op==='status'){if(!c.isDono)return c.reply(enabled(c.from)?'🟢 IA ativada.':'🔴 IA desativada.');let status='indisponível';try{const r=await request('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});if(r.ok){const j=await r.json();status=j.models?.some(m=>m.name===model()||m.model===model())?'conectado; modelo disponível':'conectado; modelo ausente';}}catch{}return c.reply('IA '+(enabled(c.from)?'ativada':'desativada')+' neste grupo. Ollama: '+status+'. Modelo: '+model()+'. Limite diário geral: '+maxDaily()+' solicitações.');}
  if(!enabled(c.from))return c.reply('IA desligada. Peça a um administrador para enviar '+c.prefix+'ia on.');
- if(!q)return send(c,'E aí! 😄 Sobre o que vamos conversar? Responda a esta mensagem.',[],generation(c.from));
+ if(!q)return send(c,'E aí! Sou o BOT Paneleiro 😄 Sobre o que vamos conversar? Responda a esta mensagem.',[],generation(c.from));
  return ask(c,q,quoteId(c.info));
  }
  return {enabled,matches,canContinue,execute,clear};

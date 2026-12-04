@@ -24,3 +24,19 @@ test('own account replies can continue but known bot outputs cannot loop',async 
 test('non-owner status hides implementation details',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('status',null,{isDono:false}));assert.equal(x.sent.at(-1).text,'🟢 IA ativada.');});
 
 test('simple greetings reply locally without model call and preserve reply linkage',async t=>{const x=setup(t);await x.ai.execute(x.context('on'));await x.ai.execute(x.context('oi!',x.sent[0].id,{iaContinuation:true}));assert.equal(x.calls.length,0);assert.match(x.sent.at(-1).text,/Tudo certo/);assert.equal(x.ai.matches(group,x.sent.at(-1).id),true);x.advance();await x.ai.execute(x.context('Qual é a capital do Brasil?',x.sent.at(-1).id,{iaContinuation:true}));assert.equal(x.calls.length,1);assert.equal(x.calls[0].keep_alive,'5m');assert.equal(x.calls[0].options.num_predict,64);assert.equal(x.calls[0].options.num_ctx,1024);assert.equal(x.calls[0].messages[1].content,'oi!');});
+
+test('model gets relevant live commands, correct prefix and follow-up context',async t=>{
+ const x=setup(t);
+ const opts={prefix:'!',iaCommands:[{name:'velha',description:'Jogo da velha',category:'jogos'},{name:'figaudio',description:'figurinha com som',category:'midias'}]};
+ await x.ai.execute(x.context('on',null,opts));
+ await x.ai.execute(x.context('Como jogar velha?',null,opts));
+ const prompt=x.calls[0].messages[0].content;
+ assert.match(prompt,/!velha aceitar/);
+ assert.doesNotMatch(prompt,/!figaudio/);
+ x.advance();
+ await x.ai.execute(x.context('E contra você?',x.sent.at(-1).id,{...opts,iaContinuation:true}));
+ assert.match(x.calls[1].messages[0].content,/!velha facil/);
+ x.advance();
+ await x.ai.execute(x.context('como usar figaudio?',null,{...opts,iaCommands:[]}));
+ assert.doesNotMatch(x.calls[2].messages[0].content,/!figaudio/);
+});

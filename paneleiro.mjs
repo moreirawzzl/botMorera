@@ -199,7 +199,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
   if (plugin.category === 'resenha' && !(brand?.resenha??manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
-  const groupMembers = isGroup && (['admin','dono','menu'].includes(plugin.category) || ['menu','quote','frase','figfrase','device','regras','perfil'].includes(plugin.name)) ? (await sock.groupMetadata(from)).participants : []
+  const groupMembers = isGroup && ((canonical==='ia'||['admin','dono','menu'].includes(plugin.category)) || ['menu','quote','frase','figfrase','device','regras','perfil'].includes(plugin.name)) ? (await sock.groupMetadata(from)).participants : []
   const admins = groupMembers.filter(m => m.admin).flatMap(m => [m.id,m.phoneNumber,m.lid]).filter(Boolean).map(jidNormalizedUser)
   const isAdm = isDono || [sender,info.key.participant,info.key.participantAlt].filter(Boolean).some(j => admins.includes(jidNormalizedUser(j)))
   const isBotAdm = [sock.user.id,sock.user.lid].filter(Boolean).some(j => admins.includes(jidNormalizedUser(j)))
@@ -224,6 +224,16 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, donosJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
     reagir:text => sock.sendMessage(from,{react:{text,key:info.key}}), isGroupDelegate }
+  if (canonical === 'ia') {
+    const adminOnly = new Set(Object.entries(custom.permissions || {}).filter(([,role]) => role === 'admins').map(([name]) => canonicalName(name)));
+    ctx.iaCommands = manager.ObterTodosComandos().filter(cmd =>
+      !cmd.isAlias && !commandDisabled(disabled,cmd.name) &&
+      (isAdm || (cmd.category !== 'admin' && !adminOnly.has(cmd.name))) &&
+      (isDono || cmd.category !== 'dono') &&
+      (cmd.category !== 'premium' || isDono || manager.isPremium(sender,donoJid)) &&
+      (cmd.category !== 'resenha' || (brand?.resenha ?? manager.isResenhaAtiva(from)))
+    );
+  }
   ctx.iaContinuation = iaContinuation;
   ctx.rawArgs = texto.slice(prefix.length).trim().replace(/^\S+\s*/, '');
   const self=selfTarget(canonical,ctx,normalizeMessageContent);
