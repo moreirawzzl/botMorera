@@ -40,7 +40,7 @@ const canonicalName=name=>manager.ObterComando(name)?.originalName||manager.Obte
 const commandDisabled=(disabled,name)=>disabled.some(k=>canonicalName(k)===canonicalName(name));
 
 let groupPolicies=new Map();
-export function applyGroupPolicies(policies){groupPolicies=new Map((Array.isArray(policies)?policies:[]).map(g=>[g.jid,g]));}
+export function applyGroupPolicies(policies){groupPolicies=new Map((Array.isArray(policies)?policies:[]).map(g=>[g.jid,g]));manager.applyResenhaPolicies(policies);}
 export function groupBrand(jid){const b=groupPolicies.get(jid)?.brand;return b&&Object.keys(b).length?b:null;}
 globalThis.paneleiroCurrency=jid=>groupBrand(jid)?.currency;
 globalThis.paneleiroCustomization=jid=>groupBrand(jid)?.customization;
@@ -161,7 +161,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     const disabled=groupPolicies.get(from)?.disabledCommands||[],brand=groupBrand(from);
     const candidates=manager.ObterTodosComandos().filter(c=>{
       const canonical=canonicalName(c.name),target=manager.ObterComando(canonical)||c;
-      if(commandDisabled(disabled,canonical)||target.category==='dono'&&!owner||target.category==='admin'&&(!isGroup||!admin)||target.category==='premium'&&!owner&&!manager.isPremium(sender,donoJid)||target.category==='resenha'&&(!isGroup||!(brand?.resenha??manager.isResenhaAtiva(from))))return false;
+      if(commandDisabled(disabled,canonical)||target.category==='dono'&&!owner||target.category==='admin'&&(!isGroup||!admin)||target.category==='premium'&&!owner&&!manager.isPremium(sender,donoJid)||target.category==='resenha'&&(!isGroup||!manager.isResenhaAtiva(from)))return false;
       return !Object.entries(custom.permissions||{}).some(([k,v])=>canonicalName(k)===canonical&&v==='admins'&&!admin);
     });
     for(const item of custom.custom||[])if(isGroup&&/^[a-z0-9_-]{2,40}$/i.test(item.name)&&!commandDisabled(disabled,item.name)&&!(custom.permissions?.[item.name]==='admins'&&!admin))candidates.push({name:item.name});
@@ -209,7 +209,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(!await groupCommandAllowed(sock,info,resolved,isGroupDelegate))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
   if(canonical!=='limites'&&!isFullOwner){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
-  if (plugin.category === 'resenha' && !(brand?.resenha??manager.isResenhaAtiva(from))) return reply('O modo resenha está desligado.')
+  if (plugin.category === 'resenha' && !manager.isResenhaAtiva(from)) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
   const groupMembers = isGroup && ((canonical==='ia'||['admin','dono','menu'].includes(plugin.category)) || ['menu','quote','frase','figfrase','device','regras','perfil'].includes(plugin.name)) ? (await sock.groupMetadata(from)).participants : []
   const admins = groupMembers.filter(m => m.admin).flatMap(m => [m.id,m.phoneNumber,m.lid]).filter(Boolean).map(jidNormalizedUser)
@@ -243,7 +243,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
       (isAdm || (cmd.category !== 'admin' && !adminOnly.has(cmd.name))) &&
       (isDono || cmd.category !== 'dono') &&
       (cmd.category !== 'premium' || isDono || manager.isPremium(sender,donoJid)) &&
-      (cmd.category !== 'resenha' || (brand?.resenha ?? manager.isResenhaAtiva(from)))
+      (cmd.category !== 'resenha' || manager.isResenhaAtiva(from))
     );
     const actions = ctx.iaCommands.filter(cmd=>agentActions.has(cmd.name))
     ctx.iaActions = actions.map(({name,description})=>({name,description}))
@@ -270,5 +270,6 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
 }
 
 export async function boasVindas(sock,event){return deliverWelcome(sock,event,welcomeStore,prefixo(event?.id||''));}
+
 
 

@@ -20,6 +20,7 @@ Faça um bom proveito da base 😉🌸
 
 const fs = require('fs')
 const path = require('path')
+const {createResenhaMode} = require('./arquivos/js/resenha-mode.js')
 
 const CyanLog = () => {}
 const RedLog = console.error
@@ -29,7 +30,7 @@ class NucleoDeCmds {
 constructor() {
 this.commands = new Map()
 this.categories = ['admin', 'dono', 'cmds-aleatorios', 'resenha', 'downloads', 'efeitos', 'midias', 'inteligencia-ia', 'rpg', 'premium', 'menu']
-this.ResenhaAtiva = new Map()
+this.resenhaMode = createResenhaMode()
 this.UsuariosPremium = new Set()
 this.CarregarPremium()
 this.CarregarPrefixosGrupo()
@@ -237,11 +238,15 @@ CyanLog(`🌸🎐 Total de comandos carregados: ${totalCarregado} ❄️🧊`)
 }
 
 isResenhaAtiva(grupoId) {
-return this.ResenhaAtiva.get(grupoId) === true
+return this.resenhaMode.get(grupoId)
 }
 
 setResenhaAtiva(grupoId, ativa) {
-this.ResenhaAtiva.set(grupoId, ativa)
+this.resenhaMode.set(grupoId, ativa)
+}
+
+applyResenhaPolicies(policies) {
+this.resenhaMode.applyPolicies(policies)
 }
 
 ObterComando(cmd) {
