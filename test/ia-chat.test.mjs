@@ -227,3 +227,39 @@ test('repetition guard retries rambling output but does not reject a concise nor
  assert.ok(groupCurrencyHelp('como eu mudo a moeda do gruo msm?'));
  assert.equal(groupCurrencyHelp('quanto vale a moeda estrangeira em euro?'),false);
 });
+
+test('WhatsApp interjections stay short, natural and do not call the model',async t=>{
+ const x=setup(t);
+ await x.ai.execute(x.context('on'));
+ const options={runAction:async()=>assert.fail('no action for interjections'),iaActions:[]};
+ for(const [text,expected] of [['mano',/Fala|manda|Diz/],['ah',/Pois|isso|Saquei/],['kkkkkk',/KKKK/],['blz',/Fechou|Demorou|De boa/],['ue',/Eita|Qual|Oxe/],['ata',/Pois|isso|Saquei/]]){
+  await x.ai.execute(x.context(text,x.sent.at(-1).id,{...options,iaContinuation:true}));
+  assert.match(x.sent.at(-1).text,expected);
+  assert.ok(x.sent.at(-1).text.length<45);
+  x.advance();
+ }
+ assert.equal(x.calls.length,0);
+});
+test('screenshot service boilerplate is detected and regenerated',async t=>{
+ const {conversationArtifact}=await import('../ia-chat.mjs');
+ const bad='Desculpe se a expressão "mano" não foi bem-sucedida na sua mensagem anterior. Como um assistente de conversa, eu estou aqui por trás do seu pensamento e para ajudar. Se você precisar mais alguma coisa, fique à vontade para perguntar!';
+ assert.ok(conversationArtifact(bad));
+ assert.equal(conversationArtifact('Foi mal, eu errei a conta. O resultado certo é 24.'),false);
+ let calls=0;
+ const x=setup(t,{request:async url=>{
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  calls++;
+  return Response.json({message:{content:calls===1?bad:'Não entendi essa parte, me explica melhor.'}});
+ }});
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('tava falando daquele jogo'));
+ assert.equal(calls,2);
+ assert.equal(x.sent.at(-1).text,'Não entendi essa parte, me explica melhor.');
+});
+test('near-identical long responses across turns are rejected, deliberate restatements are allowed',async()=>{
+ const {repetitiveTurn}=await import('../ia-chat.mjs');
+ const last='Acho que vale a pena pensar no que você quer fazer antes de começar e organizar cada passo da tarefa.';
+ const current='Acho que vale a pena pensar no que você quer fazer antes de começar e organizar cada passo da sua tarefa.';
+ assert.ok(repetitiveTurn(current,[{role:'assistant',content:last}],'e o que mais?'));
+ assert.equal(repetitiveTurn(current,[{role:'assistant',content:last}],'repete por favor'),false);
+});

@@ -8,9 +8,31 @@ const tokens=text=>new Set(normalizeDialogue(text).split(' ').filter(t=>t&&!stop
 const index=rows.map(row=>({...row,key:normalizeDialogue(row.user),words:tokens(row.user)}));
 const quickTopics=new Set(['saudacao','gratidao','elogio','ajuda','identidade','papo']);
 const quick=new Map(index.filter(r=>quickTopics.has(r.topic)).map(r=>[r.key,r.assistant]));
+// Short conversational acts are not requests for customer service or an essay.
+const shortActs=[
+ [/^(?:mano|bro|brother|irmao|meu mano|paneleiro|bot|bot paneleiro|chefe|fi|mago|parceiro)$/,['Fala, mano!','Opa, manda aí.','Diz aí!']],
+ [/^(?:ah+|aah+|ata|ah ta|ah sim|entendi|tendi|saquei|agora entendi|aham+|uhum+|ta certo|isso ai|pois e)$/,['Pois é 😅','É isso aí.','Saquei.']],
+ [/^(?:ok|okay|blz|beleza|suave|fechou|tranquilo|de boa|demoro|demorou|certo|ta bom|t bom|ta)$/,['Fechou 🤝','Demorou!','De boa.']],
+ [/^(?:k{2,}|rs{2,}|(?:rs){2,}|(?:ha){2,}|(?:he){2,}|(?:hi){2,}|(?:k k){2,})(?: k+)?$/,['KKKKKK','KKKK boa 😂','KKKKKKKKK']],
+ [/^(?:oxe|oxi|ue|uai|eita|nossa|caraca|slk|seloko|mds|meu deus|vish|ix|ixi)$/,['Eita kkk','Qual foi? 😅','Oxe, que foi?']],
+ [/^(?:h+m+|huh|aff+|poxa|puts|putz|sei la)$/,['Putz 😅','Entendi.','Qual foi?']]
+];
+export function shortConversation(text,history=[]){
+ const raw=String(text||'').trim(),q=normalizeDialogue(raw);
+ if(raw.length>45||raw.startsWith('.'))return null;
+ if(/^\?{2,}$/.test(raw))return 'Oxe, qual foi? 😅';
+ if(/^(?:😂|🤣|😅|💀|😭)+$/u.test(raw))return 'KKKKKK';
+ const found=shortActs.find(([re])=>re.test(q));
+ if(!found)return null;
+ const options=found[1];
+ const last=history.findLast(t=>t.role==='assistant')?.content;
+ // Choose a different variant from the last short reply rather than parroting it.
+ return options.find(x=>x!==last)||options[0];
+}
 // Only exact conversational phrases bypass the model; compound or ambiguous requests don't.
-export function localDialogue(text){
+export function localDialogue(text,history=[]){
  const q=normalizeDialogue(text);
+ const short=shortConversation(text,history);if(short)return short;
  if(!q||String(text).trim().startsWith('.')||String(text).trim().length>100)return null;
  if(/^(?:bot |paneleiro )?(?:(?:eu )?(?:ainda )?te amo(?: ainda| muito)?|amo (?:voce|vc)|(?:eu )?gosto (?:de )?(?:voce|vc)|to com saudade(?: de voce| de vc)?)(?: bot| paneleiro)?$/.test(q))return 'KKKK tamo junto! 💚';
  if(quick.has(q))return quick.get(q);

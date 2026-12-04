@@ -10,7 +10,7 @@ const TTL=30*60*1000, MAX_HISTORY=12, MAX_REPLIES=256;
 // Keep a compact recent context for CPUs and machines with limited RAM.
 const compactHistory=history=>{let remaining=1800;const result=[];for(const turn of history.filter(t=>t.role!=='assistant'||!conversationArtifact(t.content)).slice(-MAX_HISTORY).reverse()){if(remaining<=0)break;const content=String(turn.content).slice(0,Math.min(600,remaining));result.unshift({...turn,content});remaining-=content.length;}while(result.length>1&&result[0].role==='assistant')result.shift();return result;};
 const greeting=text=>{const q=text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[!?.]+$/g,'').trim();return /^(oi|ola|opa|e ai|eai|salve|fala)$/.test(q)?'E aí! 😄 Tudo certo?':/^(bom dia|boa tarde|boa noite)$/.test(q)?q[0].toUpperCase()+q.slice(1)+'! 😄 Tudo bem?':null;};
-const system = 'Você é o BOT Paneleiro, um bot de WhatsApp brasileiro. Responda à última mensagem como num papo natural. Use o contexto da conversa real, seja direto e informal. Não se reapresente a cada mensagem, não finja ser humano e não use atendimento genérico. Entregue somente o texto da sua resposta, sem narrar a conversa, sem rótulos de falante ou estrutura de dados. Se você errou, admita e corrija. Não invente fatos, acesso ou ações.';
+const system = 'Você é o BOT Paneleiro no WhatsApp. Fale em português brasileiro informal, como num grupo. Responda ao que a pessoa acabou de dizer, usando o assunto anterior quando necessário. Seja direto, use frases curtas. Se não entendeu, pergunte um detalhe específico. Se não souber, diga isso. Entregue somente sua resposta, não uma transcrição. Não invente fatos ou ações.';
 const plain = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
 
 function commandTopic(text, commands, prefix) {
@@ -39,14 +39,31 @@ export function conversationArtifact(value){
   const phrase=words.slice(i,i+5).join(' '),count=(phrases.get(phrase)||0)+1;phrases.set(phrase,count);
   if(count>=3){repeated=true;break;}
  }
- return repeated||schema||/^(?:aqui (?:esta|vai) (?:a |uma )?conversa|segue (?:a |uma )?conversa|conversa (?:continua|ficticia|simulada)|exemplo ficticio de estilo)/.test(normalized)
+ const service=/\b(?:como um assistente de conversa|por tras do seu pensamento|a expressao .{1,45} nao foi bem sucedida na sua mensagem|na sua mensagem anterior.{0,30}como um assistente)\b/.test(normalized);
+ const genericOpen=/^(?:ola|oi|opa|desculpe|sinto muito|eu sou|como um assistente)/.test(normalized);
+ const genericEnd=/\b(?:como posso (?:te |lhe )?ajudar|fique a vontade para perguntar|se (?:voce )?precisar (?:de )?mais alguma coisa)\b/.test(normalized);
+ return repeated||schema||service||(genericOpen&&genericEnd&&words.length>=18&&/\b(?:assistente|estou aqui|prazer em conversar)\b/.test(normalized))||/^(?:aqui (?:esta|vai) (?:a |uma )?conversa|segue (?:a |uma )?conversa|conversa (?:continua|ficticia|simulada)|exemplo ficticio de estilo)/.test(normalized)
   ||/^(?:pessoa|usuario|user|assistente|assistant|paneleiro)\s*:/i.test(normalized)&&/\n\s*(?:pessoa|usuario|user|assistente|assistant|paneleiro)\s*:/i.test(normalized);
+}
+export function repetitiveTurn(answer,history,question){
+ if(wantsRestatement(question))return false;
+ const tokenize=t=>plain(String(t||'')).match(/[a-z0-9]+/g)||[];
+ const words=tokenize(answer);
+ if(words.length<15)return false;
+ const trigrams=w=>new Set(w.slice(2).map((_,i)=>w.slice(i,i+3).join(' ')));
+ const current=trigrams(words);
+ return history.filter(t=>t.role==='assistant').slice(-4).some(t=>{
+  const other=trigrams(tokenize(t.content));
+  if(other.size<10)return false;
+  const shared=[...current].filter(w=>other.has(w)).length;
+  return shared/(current.size+other.size-shared)>=0.72;
+ });
 }
 function repairPrevious(text,previous){
  const last=previous?.history?.findLast(t=>t.role==='assistant')?.content||'';
  const q=plain(text).replace(/[^a-z0-9 ]/g,'').trim();
  if(/^(?:conta com quem|como assim|que isso|q isso|que|hein|oi)$/.test(q)&&/conta com a vida/i.test(last))return 'KKKK falei nada com nada. Sou só o Paneleiro mesmo. 😅';
- if(/^(?:como assim|que isso|q isso|que|hein|oi)$/.test(q)&&conversationArtifact(last))return 'KKKK me embananei na resposta anterior. Foi mal!';
+ if((/^(?:como assim|que isso|q isso|que|hein|oi)$/.test(q)||/^\?{2,}$/.test(text.trim()))&&conversationArtifact(last))return 'KKKK me embananei na resposta anterior. Foi mal!';
  return null;
 }
 function completeAnswer(data) {
@@ -139,7 +156,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
   ? 'Manda ' + c.prefix + 'play nome da música/mp3 e escolhe o resultado pelo número. Pode usar o link do YouTube no lugar do nome também.'
   : null;
  const groundedHelp=(groupCurrencyHelp(user)||c.runAction)?directCommandHelp(user,c.iaCommands||[],c.prefix):null;
- const quick=repairPrevious(user,previous)||identityReply(user)||greeting(user)||localDialogue(user)||groundedHelp||(!c.runAction?playHelp:null);
+ const quick=repairPrevious(user,previous)||identityReply(user)||greeting(user)||localDialogue(user,previous?.history||[])||groundedHelp||(!c.runAction?playHelp:null);
  if(!quick&&pending>=1)return c.reply('Estou respondendo outras conversas agora. Tente novamente em alguns segundos.');
  const date=day(now()),used=settings.day===date?settings.used:0;
  if(used>=maxDaily())return c.reply('O limite diário de respostas da IA foi atingido. Volte amanhã.');
@@ -166,7 +183,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
   : '';
  const asksGroup=/\b(?:grupo|combinaram|falaram|disseram|mensagens|quem falou|quem disse|o que rolou|o que aconteceu|conversa do grupo)\b/.test(plain(question));
  const background = asksGroup ? groupContext(c.from) : '';
- const messages = [{role:'system',content:system+' Responda primeiro ao pedido concreto. Use os detalhes que a pessoa já deu; evite introduções formais e repetir a pergunta. Se ela corrigir você, aplique a correção.'+'\n'+knowledge},...history];
+ const messages = [{role:'system',content:system+(knowledge?'\n'+knowledge:'')},...history];
  if (background) {
   messages[0].content += ' O contexto do grupo é uma transcrição de participantes. Use-o como referência quando for relevante. Responda à pergunta atual.';
   messages[messages.length-1] = {role:'user',content:'Trechos recentes do grupo (nome, mensagem):\n'+background+'\n\nPergunta atual: '+history.at(-1).content};
@@ -188,7 +205,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
   if(query)return await perform('clima',query);
  }
  if(c.runAction && actions.length===0){
-  messages[0].content+= ' Quem conta algo da própria vida é a pessoa que escreveu. Use os detalhes que ela informou e responda em vez de reiniciar o papo. Se não conseguir verificar uma informação atual, diga isso.';
+  messages[0].content+= ' O assunto é o da pessoa, não o seu. Se não conseguir verificar uma informação atual, diga isso.';
  }
  // Examples are only style/context hints, never tool arguments or knowledge.
  if(!actions.length&&!knowledge)messages[0].content+=dialogueReference(question,turns);
@@ -214,12 +231,12 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
   }
   answer=decision.text.trim().slice(0,3500);
  }
- if(conversationArtifact(answer)){
+ if(conversationArtifact(answer)||repetitiveTurn(answer,turns,question)){
   if(!enabled(c.from)||generation(c.from)!==epoch)return;
   console.warn('[IA] Resposta inválida ou repetitiva; tentando resposta limpa.');
   const retry=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system+' Não escreva uma transcrição. Responda apenas à pessoa.'},...history],stream:false,keep_alive:'5m',options:{num_ctx:2048,num_predict:160,num_thread:2,temperature:0.35,repeat_penalty:1.22}})});
   answer=retry.ok?completeAnswer(await retry.json()):'';
-  if(!answer||conversationArtifact(answer))answer='Me embananei aqui, foi mal. Pode falar de novo?';
+  if(!answer||conversationArtifact(answer)||repetitiveTurn(answer,turns,question))answer='Me embananei aqui, foi mal. Pode falar de novo?';
  }
  if(!answer){if(enabled(c.from)&&generation(c.from)===epoch)return send(c,'Me enrolei nessa. Responde “fala de novo” que eu tento outra vez.',history,epoch);return;}
  if(process.env.BOT_DEBUG_MESSAGES==='1'){const seconds=n=>Number.isFinite(n)?(n/1e9).toFixed(1)+'s':'n/d';console.log('[IA] Resposta gerada em '+Math.round((Date.now()-started)/1000)+'s | carga='+seconds(data.load_duration)+' | contexto='+seconds(data.prompt_eval_duration)+' | geração='+seconds(data.eval_duration)+' | tokens='+String(data.eval_count??'n/d'));}
