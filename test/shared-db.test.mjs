@@ -22,3 +22,16 @@ test('state is committed before reply and duplicate is not executed',async()=>{
  assert.equal(seenBody.p_documents['aura-jogo.json']['test@g.us'].players.player.score,1200);
  duplicates=true;await shared.command(ctx,'aura',{...plugin,execute:()=>{throw Error('duplicate executed')}});
 });
+
+test('addaura accepts amounts above one million and rejects unsafe balances',async()=>{
+ duplicates=false;
+ const group='test@g.us',ctx={from:group,info:{key:{id:'large-aura'}},columbina:{sendMessage:async()=>{}},reply:async()=>{}};
+ await shared.command(ctx,'addaura',{category:'dono',execute:async()=>{
+  assert.equal(aura.addAura(group,'player',50_000_000).score,50_001_000);
+  assert.ok(aura.addAura(group,'player',Number.MAX_SAFE_INTEGER).error);
+  assert.ok(aura.addAura(group,'player',-1).error);
+  assert.ok(aura.addAura(group,'player',1.5).error);
+  assert.ok(aura.removeAura(group,'player',1_000_001).error);
+ }});
+ assert.equal(seenBody.p_documents['aura-jogo.json'][group].players.player.score,50_001_000);
+});

@@ -31,7 +31,7 @@ function roll(groupId,id,now=Date.now(),requestId){
  p.lastAura=now;p.lastAuraRequest=requestId;save(d);return {success,amount,score:p.score,next:now+cooldown}
 }
 function addAura(groupId,id,amount){
- if(!Number.isSafeInteger(amount)||amount<1||amount>1000000)return {error:'Informe de 1 a 1.000.000 aura.'}
+ if(!Number.isSafeInteger(amount)||amount<1)return {error:'Informe uma quantidade inteira positiva válida de aura.'}
  const d=read(),g=group(d,groupId),p=player(g,id)
  if(!Number.isSafeInteger(p.score+amount))return {error:'Limite de saldo atingido.'}
  p.score+=amount;save(d);return {score:p.score,amount}
