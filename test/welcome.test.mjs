@@ -23,7 +23,8 @@ test('legacy settings preserved, independent departure, remote patch persists',a
  await store.patch(group,{welcome:true,welcomeText:'Oi {nome} no {grupo}'});
  const sent=[],sock={groupMetadata:async()=>({subject:'Grupo $&'}),sendMessage:async(id,m)=>sent.push([id,m])};
  assert.equal(await deliverWelcome(sock,{id:group,action:'add',participants:[{id:'123:4@s.whatsapp.net'},'123@s.whatsapp.net',null]},store),1);
- assert.deepEqual(sent[0][1],{text:'Oi @123 no Grupo $&',mentions:['123@s.whatsapp.net']});
+ assert.match(sent[0][1].text,/^Oi @123 no Grupo \$&/);
+ assert.match(sent[0][1].text,/\.menu/);assert.match(sent[0][1].text,/\.figaudio/);assert.deepEqual(sent[0][1].mentions,['123@s.whatsapp.net']);
  assert.equal(await deliverWelcome(sock,{id:group,action:'remove',participants:['123@s.whatsapp.net']},store),0);
  assert.equal(brand.name,'unchanged');
  const ctx={prefix:'.',args:['legenda','Nova','linha'],rawArgs:'legenda Nova\nlinha',from:group,isGroup:true,isAdm:true,welcomeSettings:store,reply:async()=>{}};
@@ -31,3 +32,18 @@ test('legacy settings preserved, independent departure, remote patch persists',a
  await plugin.execute({...ctx,isAdm:false,args:['off']});assert.equal(brand.welcome,true);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+
+test('entry preserves custom prefix and departure has no command footer; preview matches',async()=>{
+ const sent=[],sock={sendMessage:async(_,m)=>sent.push(m)}
+ const store={get:async()=>({welcome:true,goodbye:true,welcomeText:'Olá {nome}!',goodbyeText:'Tchau {nome}!'})}
+ await deliverWelcome(sock,{id:group,action:'add',participants:['123@lid']},store,'!')
+ assert.match(sent[0].text,/!menu/);assert.match(sent[0].text,/!figaudio/)
+ await deliverWelcome(sock,{id:group,action:'remove',participants:['123@lid']},store,'!')
+ assert.equal(sent[1].text,'Tchau @123!')
+ const c={from:group,prefix:'!',args:['test'],isGroup:true,isAdm:true,sender:'123@lid',welcomeSettings:store,
+  welcomePreview:(member,template,entry)=>welcomeMessage(sock,group,member,template,{prefix:'!',includeCommands:entry}),
+  columbina:sock,reply:async()=>{}}
+ await plugin.execute(c);assert.match(sent[2].text,/!menu/);assert.match(sent[2].text,/!figaudio/)
+ await plugin.execute({...c,args:['saida','test']});assert.doesNotMatch(sent[3].text,/!menu|!figaudio/)
+})

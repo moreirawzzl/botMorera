@@ -260,7 +260,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(self.error)return reply(self.error);
   Object.assign(ctx,self.ctx);
   ctx.welcomeSettings=welcomeStore;
-  ctx.welcomePreview=(member,template)=>welcomeMessage(sock,from,member,template);
+  ctx.welcomePreview=(member,template,includeCommands=true)=>welcomeMessage(sock,from,member,template,{includeCommands,prefix});
   ctx.quotedAuthor = () => quotedAuthor(ctx)
   ctx.resolveName = id => resolveName(ctx,id)
   ctx.limparPedidos = limparPedidos
@@ -269,5 +269,6 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   else await sharedDB.command(ctx,canonical,plugin)
 }
 
-export async function boasVindas(sock,event){return deliverWelcome(sock,event);}
+export async function boasVindas(sock,event){return deliverWelcome(sock,event,welcomeStore,prefixo(event?.id||''));}
+
 

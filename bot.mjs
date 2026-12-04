@@ -409,7 +409,7 @@ async function iniciar() {
       }
       if(!responde(jid))continue
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
-        const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid)).catch(e=>{console.error('Moderacao:',e.message);return false})
+        const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid),donosJid).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
         queueRanking(m)
       }
@@ -553,5 +553,6 @@ if (process.argv.includes('--limpar-pedidos')) {
 }
 
 startPlayerBridge();
+
 
 

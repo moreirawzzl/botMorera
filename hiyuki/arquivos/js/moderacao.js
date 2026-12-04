@@ -8,7 +8,7 @@ async function resolveIds(sock,values){const out=[...new Set(values)];for(const 
 const hasLink=text=>/(?:https?:\/\/|www\.|(?:chat\.whatsapp\.com|wa\.me|t\.me)\/|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|org\.br|net\.br|com|net|org|io|gg|app|dev|xyz|me|site)(?=\b|\/))/i.test(String(text||'').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,''))
 function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')console.error('Moderacao:',e.message);return {}}},write=next=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(next));fs.renameSync(file+'.tmp',file)},now=Date.now}={}){
  let settings=load()
- const flood=new Map(),seen=new Map(),violations=new Map(),adminAlerts=new Map(),warnings=new Map(),metadata=new Map()
+ const flood=new Map(),seen=new Map(),violations=new Map(),adminAlerts=new Map(),warnings=new Map(),metadata=new Map(),removals=new Map()
  function save(jid,s){const next={...settings,[jid]:s};write(next);settings=next}
  function effective(jid,brand){
   let local=settings[jid]||{},overrides={...(local.overrides||{})},changed=false
@@ -35,16 +35,16 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(typeof c.brand?.[type]==='boolean')overrides[type]={panel:c.brand[type],value}
   else delete overrides[type]
   save(c.from,{...local,[type]:value,overrides})
-  return c.reply(type+' '+(value?'ligado. O bot precisa ser admin para apagar mensagens.':'desligado.'))
+  return c.reply(type+' '+(value?(type==='modalert'?'ligado.':'ligado. Infratores serão removidos do grupo; o bot precisa ser administrador.'):'desligado.'))
  }
  function seed(jid,participants){
   if(!Array.isArray(participants))return
   metadata.set(jid,{participants,expires:now()+120_000});if(metadata.size>500)metadata.delete(metadata.keys().next().value)
  }
  function invalidate(jid){metadata.delete(jid)}
- async function members(sock,jid){
+ async function members(sock,jid,refresh=false){
   const cached=metadata.get(jid)
-  if(cached?.expires>now())return cached.participants
+  if(!refresh&&cached?.expires>now())return cached.participants
   if(cached?.pending)return cached.pending
   const pending=Promise.resolve().then(()=>sock.groupMetadata(jid)).then(meta=>{
    if(!Array.isArray(meta?.participants))throw Error('Metadados inválidos')
@@ -73,7 +73,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(next.length===list.length)return c.reply('Esse membro não está calado.')
   save(c.from,{...local,silenced:next});return c.reply('🔊 Membro liberado.')
  }
- async function inspect(sock,m,text,brand){
+ async function inspect(sock,m,text,brand,protectedIds=[]){
   const jid=m.key?.remoteJid
   if(!jid?.endsWith('@g.us')||m.key.fromMe||!m.key.id)return false
   const s=effective(jid,brand),silenced=Array.isArray(s.silenced)?s.silenced:[]
@@ -95,17 +95,44 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
    const link=s.antilink&&hasLink(text)
    let a=(flood.get(fkey)||[]).filter(x=>t-x<8000)
    if(s.antiflood){a.push(t);flood.set(fkey,a.slice(-8));if(flood.size>4000)flood.delete(flood.keys().next().value)}
-   if(!muted&&!link&&!(s.antiflood&&a.length>=7))return false
-   participants=participants||await members(sock,jid);member=member||participants.find(p=>intersects(ids(p),aliases))
+   const floodHit=s.antiflood&&a.length>=7
+   if(!muted&&!link&&!floodHit)return false
+   // Expulsion is consequential: confirm current membership and privileges before acting.
+   const punish=Boolean(link||floodHit)
+   participants=punish?await members(sock,jid,true):participants||await members(sock,jid)
+   member=participants.find(p=>intersects(ids(p),aliases))
    const self=await resolveIds(sock,[sock.user?.id,sock.user?.lid,sock.user?.phoneNumber].map(norm).filter(valid))
-   if(!member||member.admin||!participants.some(p=>p.admin&&intersects(ids(p),self)))return false
-   await sock.sendMessage(jid,{delete:m.key})
-   if(muted)return true
+   const owners=await resolveIds(sock,protectedIds.map(norm).filter(valid))
+   if(!member||member.admin||intersects(ids(member),[...self,...owners])||!participants.some(p=>p.admin&&intersects(ids(p),self)))return false
+   const removedMessage=await sock.sendMessage(jid,{delete:m.key}).then(()=>true).catch(e=>{console.warn('Moderação: falha ao apagar mensagem:',e.message);return false})
+   if(!punish)return removedMessage
    const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
-   if(t-(warnings.get(violationKey)??-Infinity)>=60000){
-    warnings.set(violationKey,t);if(warnings.size>4000)warnings.delete(warnings.keys().next().value)
-    await sock.sendMessage(jid,{text:link?(s.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.'):(s.customization?.floodWarning||'⚠️ Evite enviar muitas mensagens seguidas.')}).catch(()=>{})
-   }
+   const target=norm(member.id)||ids(member)[0]
+   if(!valid(target))return true
+   const removalKey=jid+'/'+target
+   if(removals.has(removalKey)){await removals.get(removalKey);return true}
+   const warning=link?(s.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.'):(s.customization?.floodWarning||'⚠️ Evite enviar muitas mensagens seguidas.')
+   const kick=(async()=>{
+    try{
+     const result=await sock.groupParticipantsUpdate(jid,[target],'remove')
+     if(String(result?.[0]?.status)!=='200')throw Error('remoção não confirmada')
+     invalidate(jid)
+     flood.delete(fkey)
+     await sock.sendMessage(jid,{text:warning+'\n🚫 @'+target.split('@')[0]+' foi removido do grupo por '+(link?'enviar link':'flood')+'.',mentions:[target]}).catch(()=>{})
+     return true
+    }catch(e){
+     console.warn('Moderação: falha ao remover membro:',e.message)
+     if(t-(warnings.get(violationKey)??-Infinity)>=60000){
+      warnings.set(violationKey,t);if(warnings.size>4000)warnings.delete(warnings.keys().next().value)
+      await sock.sendMessage(jid,{text:warning+'\nNão consegui remover o infrator. Verifique se o bot é administrador.'}).catch(()=>{})
+     }
+     return false
+    }
+   })()
+   removals.set(removalKey,kick)
+   let success
+   try{success=await kick}finally{removals.delete(removalKey)}
+   if(success)return true
    const recent=(violations.get(violationKey)||[]).filter(x=>t-x<windowMs);recent.push(t);violations.set(violationKey,recent)
    if(violations.size>4000)violations.delete(violations.keys().next().value)
    if(s.modalert&&recent.length>=3&&t-(adminAlerts.get(violationKey)??-Infinity)>=windowMs){
@@ -120,3 +147,4 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
  return {configure,inspect,silence,invalidate}
 }
 module.exports={...createModeration(),createModeration,hasLink}
+

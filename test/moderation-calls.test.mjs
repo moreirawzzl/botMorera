@@ -5,13 +5,13 @@ import {createCallGuard} from '../call-guard.mjs'
 const {createModeration,hasLink}=createRequire(import.meta.url)('../hiyuki/arquivos/js/moderacao.js')
 const group='123@g.us',bot='999@s.whatsapp.net',user='111@s.whatsapp.net',lid='11101@lid',admin='222@s.whatsapp.net'
 function setup(){
- let time=10000,db={},queries=0
+ let time=10000,db={},queries=0,removeStatus='200'
  const actions=[],replies=[],participants=[{id:bot,admin:'admin'},{id:user,lid,admin:null},{id:admin,admin:'admin'}]
- const sock={user:{id:bot},groupMetadata:async()=>{queries++;return {participants}},sendMessage:async(j,p)=>{actions.push(p)}}
+ const sock={user:{id:bot},groupMetadata:async()=>{queries++;return {participants}},sendMessage:async(j,p)=>{actions.push(p)},groupParticipantsUpdate:async(j,ids,action)=>{actions.push({kick:ids,action});return [{status:removeStatus}]}}
  const mod=createModeration({load:()=>db,write:d=>{db=structuredClone(d)},now:()=>time})
  const ctx={from:group,isGroup:true,isAdm:true,isBotAdm:true,botNumber:bot,groupMembers:participants,columbina:sock,prefix:'.',args:['on'],info:{message:{extendedTextMessage:{contextInfo:{mentionedJid:[user]}}}},reply:async t=>{replies.push(t);return t}}
- const inspect=(id,i,text='',brand=null,alt)=>mod.inspect(sock,{key:{remoteJid:group,participant:id,participantAlt:alt,id:'m'+i}},text,brand)
- return {mod,ctx,inspect,actions,replies,participants,advance:ms=>{time+=ms},queries:()=>queries,deletes:()=>actions.filter(a=>a.delete)}
+ const inspect=(id,i,text='',brand=null,alt,protectedIds=[])=>mod.inspect(sock,{key:{remoteJid:group,participant:id,participantAlt:alt,id:'m'+i}},text,brand,protectedIds)
+ return {mod,ctx,inspect,actions,replies,participants,advance:ms=>{time+=ms},queries:()=>queries,deletes:()=>actions.filter(a=>a.delete),kicks:()=>actions.filter(a=>a.kick),failRemoval:()=>{removeStatus='403'}}
 }
 test('local antilink on takes effect even if panel previously said off; respects subsequent panel change',async()=>{
  const x=setup();x.ctx.brand={antilink:false}
@@ -21,22 +21,22 @@ test('local antilink on takes effect even if panel previously said off; respects
  await x.mod.configure({...x.ctx,args:['off']},'antilink')
  assert.equal(await x.inspect(user,3,'https://x.com',x.ctx.brand),false)
  assert.equal(await x.inspect(user,4,'https://x.com',{antilink:true}),true)
- assert.equal(x.deletes().length,2)
+ assert.equal(x.deletes().length,2);assert.equal(x.kicks().length,2);assert.deepEqual(x.kicks()[0],{kick:[user],action:'remove'})
 })
 test('recognizes links but not ordinary text',()=>{
  for(const link of ['https://google.com','www.google.com','chat.whatsapp.com/xyz','example.com.br','https://exa\u200bmple.com'])assert.ok(hasLink(link),link)
  for(const text of ['oi tudo bem','eu comprei','aula de matemática','3.50'])assert.equal(hasLink(text),false)
 })
-test('antiflood deletes seventh and following message, counts alternate IDs as one, warns once',async()=>{
+test('antiflood expels at seventh message, counts alternate IDs as one, warns once',async()=>{
  const x=setup();await x.mod.configure(x.ctx,'antiflood')
  for(let i=0;i<8;i++)await x.inspect(i%2?lid:user,i,'oi',null,i%2?user:lid)
- assert.equal(x.deletes().length,2);assert.equal(x.actions.filter(a=>a.text).length,1);assert.equal(x.queries(),1)
+ assert.equal(x.deletes().length,1);assert.equal(x.kicks().length,1);assert.equal(x.actions.filter(a=>a.text).length,1);assert.equal(x.queries(),1)
  await x.advance(9000);assert.equal(await x.inspect(user,20),false)
 })
 test('calar deletes text or media silently; descalar restores messages; admins protected',async()=>{
  const x=setup();await x.mod.silence(x.ctx,true)
  assert.equal(await x.inspect(lid,1,'',null,user),true);assert.equal(await x.inspect(user,2,'oi'),true)
- assert.equal(x.actions.filter(a=>a.text).length,0)
+ assert.equal(x.actions.filter(a=>a.text).length,0);assert.equal(x.kicks().length,0)
  await x.mod.silence(x.ctx,false);assert.equal(await x.inspect(user,3,'oi'),false)
  const a={...x.ctx,info:{message:{extendedTextMessage:{contextInfo:{mentionedJid:[admin]}}}}}
  assert.match(await x.mod.silence(a,true),/administradores/)
@@ -45,6 +45,22 @@ test('metadata invalidation protects newly promoted admin and bot without admin'
  const x=setup();await x.mod.configure(x.ctx,'antilink');assert.equal(await x.inspect(user,1,'https://x.com'),true)
  x.participants[1].admin='admin';x.mod.invalidate(group);assert.equal(await x.inspect(user,2,'https://x.com'),false)
  x.participants[1].admin=null;x.participants[0].admin=null;x.mod.invalidate(group);assert.equal(await x.inspect(user,3,'https://x.com'),false)
+})
+test('failed removal never claims success; duplicate message is not punished twice',async()=>{
+ const x=setup();await x.mod.configure(x.ctx,'antilink');x.failRemoval()
+ assert.equal(await x.inspect(user,1,'https://x.com'),true)
+ assert.equal(await x.inspect(user,1,'https://x.com'),true)
+ assert.equal(x.kicks().length,1);assert.equal(x.deletes().length,1)
+ const text=x.actions.find(a=>a.text).text
+ assert.match(text,/Não consegui remover/);assert.doesNotMatch(text,/foi removido/)
+})
+test('owner is protected even as a regular member; fresh metadata protects newly promoted admin',async()=>{
+ const x=setup();await x.mod.configure(x.ctx,'antilink')
+ assert.equal(await x.inspect(lid,1,'https://x.com',null,user,[user]),false)
+ assert.equal(x.kicks().length,0)
+ x.participants[1].admin='admin'
+ assert.equal(await x.inspect(user,2,'https://x.com'),false)
+ assert.equal(x.kicks().length,0)
 })
 test('call guard rejects offers, sends one selected sticker to direct caller, skips repeats and offline events',async()=>{
  let time=10000;const outcomes=[],sticker=Buffer.from('sticker')
@@ -62,3 +78,4 @@ test('reject failure sends no sticker; group offers do not send sticker to a gro
  await handle(sock,[{id:'fail',from:user,status:'offer'},{id:'group',from:user,status:'offer',isGroup:true}])
  assert.deepEqual(events,['fail','group'])
 })
+

@@ -25,10 +25,11 @@ module.exports={
  settings=await c.welcomeSettings.get(c.from);
  if(['test','testar'].includes(op)){
  const template=settings[field]||(part==='goodbye'?'Saiu do grupo.':'Bem-vindo(a) ao grupo!');
- const preview=await c.welcomePreview(c.sender,template);
+ const preview=await c.welcomePreview(c.sender,template,part!=='goodbye');
  return c.columbina.sendMessage(c.from,{...preview,text:'👋 *Prévia — '+(part==='goodbye'?'saída':'entrada')+'*\n\n'+preview.text});
  }
  return c.reply('👋 *BOAS-VINDAS E SAÍDAS*\nEntrada: '+(settings.welcome?'ATIVA':'DESATIVADA')+'\n'+(settings.welcomeText||'Mensagem padrão')+'\nSaída: '+(settings.goodbye?'ATIVA':'DESATIVADA')+'\n'+(settings.goodbyeText||'Mensagem padrão')+'\n\n'+cmd+' on/off — ambos\n'+cmd+' entrada on/off — somente entradas\n'+cmd+' legenda Olá {nome}, bem-vindo ao {grupo}!\n'+cmd+' test — prévia de entrada\n'+cmd+' saida on/off — somente saídas\n'+cmd+' saida legenda Até logo, {nome}!\n'+cmd+' saida test — prévia de saída\n'+cmd+' status — configurações');
  }catch(e){console.error('Boas-vindas:',e.message);return c.reply('Não foi possível consultar ou salvar as boas-vindas: '+e.message);}
  }
 };
+

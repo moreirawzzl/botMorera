@@ -1,1 +1,2 @@
-module.exports={name:'antiflood',description:'Ativa ou desativa proteção automática. Use .antiflood on/off.',execute:c=>require('../../arquivos/js/moderacao').configure(c,'antiflood')}
+module.exports={name:'antiflood',description:'Expulsa membros por flood (7 mensagens em 8 segundos). Use .antiflood on/off.',execute:c=>require('../../arquivos/js/moderacao').configure(c,'antiflood')}
+
