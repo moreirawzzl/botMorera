@@ -17,3 +17,28 @@ export function suppressSignalKeyLogs(){
   };
  }
 }
+
+const requests = [
+ ['abracar', /^(?:abra[çc](?:a|ar|e)|d[áa] (?:um )?abra[çc]o)(?:\s+(?:na?|no|a|o|em))?(?=\s|$)/i],
+ ['beijar', /^(?:beija(?:r)?|beije|manda (?:um )?beijo)(?:\s+(?:na?|no|a|o|pra))?(?=\s|$)/i],
+ ['cutucar', /^(?:cutuca(?:r)?|cutuque)(?:\s+(?:a|o))?(?=\s|$)/i],
+ ['perfil', /^(?:mostra|mostre|abre|ver) (?:o )?perfil(?:\s+(?:da|do|de))?(?=\s|$)/i],
+ ['play', /^(?:toca(?:r)?|toque|coloca pra tocar)(?:\s+(?:a m[úu]sica|o som))?(?=\s|$)/i],
+ ['clima', /^(?:qual (?:é )?o clima|como (?:est[áa]|t[áa]) o tempo|clima) em(?=\s|$)/i],
+ ['menu', /^(?:(?:mostra|abre|manda) (?:o )?)?menu[?!.]*$/i]
+]
+
+export function namedRequest(text) {
+ const call = /^(?:(?:oi|ei|ô|hey)[,\s]+)?(?:bot\s+)?paneleiro(?=$|[\s,!?:])[,!?:\s]*(.*)$/isu.exec(text)
+ if (!call) return null
+ const question = call[1].trim()
+ const request = question.replace(/^(?:por favor[,\s]+|(?:voc[êe] )?(?:pode|consegue)\s+)/i,'')
+ for (const [command, pattern] of requests) {
+  const match = pattern.exec(request)
+  if (match) {
+   const args = request.slice(match[0].length).trim().replace(/,?\s+por favor[?!.]*$/i,'')
+   return {command, args:command==='clima'?args.replace(/[?!.]+$/,''):args}
+  }
+ }
+ return {command:'ia', args:question || 'Oi'}
+}
