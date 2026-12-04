@@ -16,3 +16,13 @@ test('pedidos ao Paneleiro preservam menções e argumentos',()=>{
  assert.deepEqual(namedRequest('Paneleiro, você gosta de jogos?'),{command:'ia',args:'você gosta de jogos?'})
  assert.equal(namedRequest('Eu pedi pro Paneleiro tocar música'),null)
 })
+
+test('Panela reconhece clima com erro de digitação inclusive ao responder à IA',()=>{
+ const args='São Bernardo do campo'
+ const expected={command:'clima',args}
+ assert.deepEqual(namedRequest('panela, qual cima em '+args+'?',true),expected)
+ assert.deepEqual(namedRequest('Panela, qual o clima em '+args+'?'),expected)
+ assert.deepEqual(namedRequest('qual a temperatura em '+args+'?',true),expected)
+ assert.equal(namedRequest('qual cima em '+args+'?'),null)
+ assert.equal(namedRequest('O prédio fica lá em cima',true),null)
+})

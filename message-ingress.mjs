@@ -24,14 +24,14 @@ const requests = [
  ['cutucar', /^(?:cutuca(?:r)?|cutuque)(?:\s+(?:a|o))?(?=\s|$)/i],
  ['perfil', /^(?:mostra|mostre|abre|ver) (?:o )?perfil(?:\s+(?:da|do|de))?(?=\s|$)/i],
  ['play', /^(?:toca(?:r)?|toque|coloca pra tocar)(?:\s+(?:a m[úu]sica|o som))?(?=\s|$)/i],
- ['clima', /^(?:qual (?:é )?o clima|como (?:est[áa]|t[áa]) o tempo|clima) em(?=\s|$)/i],
+ ['clima', /^(?:qual (?:[ée] )?(?:o |a )?(?:clima|cima|temperatura|tempo)|como (?:est[áa]|t[áa]) (?:o )?(?:tempo|clima)|clima|temperatura) (?:em|de)(?=\s|$)/i],
  ['menu', /^(?:(?:mostra|abre|manda) (?:o )?)?menu[?!.]*$/i]
 ]
 
-export function namedRequest(text) {
- const call = /^(?:(?:oi|ei|ô|hey)[,\s]+)?(?:bot\s+)?paneleiro(?=$|[\s,!?:])[,!?:\s]*(.*)$/isu.exec(text)
- if (!call) return null
- const question = call[1].trim()
+export function namedRequest(text, replyingToAI=false) {
+ const call = /^(?:(?:oi|ei|ô|hey)[,\s]+)?(?:bot\s+)?(?:paneleiro|panela)(?=$|[\s,!?:])[,!?:\s]*(.*)$/isu.exec(text)
+ if (!call && !replyingToAI) return null
+ const question = (call ? call[1] : text).trim()
  const request = question.replace(/^(?:por favor[,\s]+|(?:voc[êe] )?(?:pode|consegue)\s+)/i,'')
  for (const [command, pattern] of requests) {
   const match = pattern.exec(request)
@@ -40,5 +40,5 @@ export function namedRequest(text) {
    return {command, args:command==='clima'?args.replace(/[?!.]+$/,''):args}
   }
  }
- return {command:'ia', args:question || 'Oi'}
+ return call ? {command:'ia', args:question || 'Oi'} : null
 }

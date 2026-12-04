@@ -403,7 +403,7 @@ async function iniciar() {
       }
       const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
       const named = aoVivo && !historico && !restricted && !m.key.fromMe && !comando.startsWith(prefixo(jid))
-        ? namedRequest(comando) : null
+        ? namedRequest(comando, ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo}))) : null
       if (named) comando = prefixo(jid)+named.command+' '+named.args
       if (!restricted && ia.enabled(jid) && !panelDenied(jid) && !m.key.fromMe &&
           comando && !comando.startsWith(prefixo(jid)) && (m.message.conversation || m.message.extendedTextMessage?.text) &&
