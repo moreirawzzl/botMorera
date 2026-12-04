@@ -17,8 +17,8 @@ function resolveAuddSettings({file=envFile,env=process.env}={}){
  const limit=Number.isSafeInteger(daily)&&daily>0?Math.min(daily,500):30
  return {token,limit,source:has?'.env':environment?'variável do processo':'ausente',conflict:has&&!!environment&&token!==environment,fileStatus}
 }
-let active=0,used=0,day=''
-const cooldowns=new Map()
+let active=0,day='',dailyBudget={used:0,reserved:0}
+const cooldowns=new Map(),inFlight=new Set()
 const sizeLimit=16*1024*1024
 const wrappers=['ephemeralMessage','deviceSentMessage','documentWithCaptionMessage','associatedChildMessage','futureProofMessage']
 function hasViewOnce(m,depth=0){if(!m||depth>8)return false;return Boolean(m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension)||wrappers.some(k=>hasViewOnce(m[k]?.message,depth+1))}
@@ -71,7 +71,71 @@ function selectOffset(duration,requested){
  }
  return Math.floor(Math.max(0,Math.min(15,(duration-12)/2)))
 }
-function clipArgs(input,output,offset){return ['-ss',String(offset),'-i',input,'-t','12','-map','0:a:0','-vn','-ac','2','-ar','44100','-c:a','libmp3lame','-b:a','128k',output]}
+function clipArgs(input,output,offset,length=12){return ['-ss',String(offset),'-i',input,'-t',String(length),'-map','0:a:0','-vn','-ac','2','-ar','44100','-c:a','libmp3lame','-b:a','128k',output]}
+
+function scanCount(duration,requested=null){
+ selectOffset(duration,requested)
+ return requested===null?Math.ceil(duration/12):1
+}
+function planScan(duration,requested=null){
+ const count=scanCount(duration,requested)
+ if(requested!==null)return [{offset:requested,length:Math.min(12,duration-requested)}]
+ // Balance the segments so a tiny final remainder is not sent as a separate
+ // unusable sample. Every segment covers a distinct part of the original.
+ const length=duration/count
+ return Array.from({length:count},(_,i)=>({offset:i*length,length:i===count-1?duration-i*length:length}))
+}
+function reserveScan(budget,count,max){
+ if(budget.used+budget.reserved+count>max)return null
+ budget.reserved+=count
+ let pending=count
+ return {
+  attempt(){if(!pending)throw err('SCAN_BUDGET');pending--;budget.reserved--;budget.used++},
+  release(){budget.reserved-=pending;pending=0}
+ }
+}
+async function scanAudio(plan,convert,identify,onAttempt){
+ const results=[]
+ for(const part of plan){
+  const clip=await convert(part)
+  onAttempt()
+  const match=await identify(clip)
+  results.push({...part,match:match?.title&&match?.artist?match:null})
+ }
+ return results
+}
+const matchKey=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
+function summarizeMatches(results){
+ const groups=new Map()
+ for(const part of results){
+  if(!part.match)continue
+  const key=JSON.stringify([matchKey(part.match.artist),matchKey(part.match.title)])
+  if(!groups.has(key))groups.set(key,{match:part.match,offsets:[]})
+  groups.get(key).offsets.push(part.offset)
+ }
+ return [...groups.values()].sort((a,b)=>b.offsets.length-a.offsets.length)
+}
+function timestamp(seconds){
+ const n=Math.floor(seconds)
+ return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
+}
+function scanReply(results,duration,requested,prefix){
+ const groups=summarizeMatches(results),total=results.length
+ const scope=requested===null?'Áudio inteiro: '+timestamp(duration)+' · '+total+' trecho(s) analisado(s).':'Trecho a partir de '+timestamp(requested)+'.'
+ if(!groups.length)return '🔎 Não encontrei uma música com segurança.\n'+scope+'\nTente um áudio mais nítido ou use '+prefix+'shazam 20 para consultar um ponto específico.'
+ if(groups.length===1){
+  const winner=groups[0],possible=total>1&&winner.offsets.length===1
+  return (possible?resultText(winner.match).replace('MÚSICA IDENTIFICADA','POSSÍVEL MÚSICA'):resultText(winner.match))+'\n\n'+scope+'\nCorrespondência em '+winner.offsets.length+'/'+total+' trecho(s).'+(possible?' Só um trecho correspondeu; identificação incerta.':'')
+ }
+ const lines=['🎵 *MAIS DE UMA MÚSICA ENCONTRADA*','',scope,'As respostas diferem entre trechos; confira as possibilidades:']
+ for(const g of groups){
+  lines.push('', '🎧 '+clean(g.match.title)+' — '+clean(g.match.artist),'Trecho(s): '+g.offsets.map(timestamp).join(', ')+' ('+g.offsets.length+'/'+total+')')
+  const link=safeLink(g.match.spotify?.external_urls?.spotify)||safeLink(g.match.song_link)
+  if(link)lines.push(link)
+ }
+ return lines.join('\n')
+}
+
 async function collect(source,download){
  if(Number(source.media?.fileLength||0)>sizeLimit)throw err('TOO_LARGE')
  const chunks=[];let total=0
@@ -114,43 +178,55 @@ async function execute(c){
  if(Number.isNaN(requested))return c.reply('Use '+c.prefix+'shazam ou '+c.prefix+'shazam 20 (a partir de 20 segundos).')
  const B=await import('@whiskeysockets/baileys')
  const source=extract(c.info?.message,B.normalizeMessageContent)
- if(!source)return c.reply('Marque um áudio, vídeo ou arquivo de música comum e envie '+c.prefix+'shazam. Um trecho de até 12 segundos será enviado ao AudD; compartilhe somente mídia autorizada.')
+ if(!source)return c.reply('Marque um áudio, vídeo ou arquivo de música comum e envie '+c.prefix+'shazam. O áudio inteiro será analisado em trechos de até 12 segundos enviados ao AudD; compartilhe somente mídia autorizada.')
  if(Number(source.media.fileLength||0)>sizeLimit)return c.reply('Use áudio ou vídeo de até 16 MB.')
+ if(inFlight.has(c.from))return c.reply('Já estou analisando um áudio nesta conversa. Aguarde o resultado.')
  if(active>=2)return c.reply('Reconhecimento ocupado; tente daqui a pouco.')
  const now=Date.now(),today=new Date(now).toISOString().slice(0,10),max=config.limit
- if(today!==day){day=today;used=0}
- if(used>=max)return c.reply('Limite diário de reconhecimento atingido.')
+ if(today!==day){day=today;dailyBudget={used:0,reserved:0}}
+ const budget=dailyBudget
+ if(budget.used+budget.reserved>=max)return c.reply('Limite diário de reconhecimento atingido.')
  for(const [id,time] of cooldowns)if(time+60000<=now)cooldowns.delete(id)
  if(cooldowns.has(c.from))return c.reply('Aguarde 1 minuto entre reconhecimentos nesta conversa.')
- active++;cooldowns.set(c.from,now)
- let dir,stage='baixar',billed=false
+ active++;inFlight.add(c.from);cooldowns.set(c.from,now)
+ let dir,stage='baixar',billed=false,reservation
  try{
   const bytes=await downloadMedia(c,source,B)
   dir=fs.mkdtempSync(path.join(os.tmpdir(),'paneleiro-reconhecer-'))
-  const input=path.join(dir,'entrada'),output=path.join(dir,'trecho.mp3')
+  const input=path.join(dir,'entrada')
   fs.writeFileSync(input,bytes,{mode:0o600})
   stage='converter'
   const {ffmpeg,duracao}=await import('../../../lib.mjs')
-  const duration=await duracao(input),offset=selectOffset(duration,requested)
-  await ffmpeg(clipArgs(input,output,offset))
-  const clip=fs.readFileSync(output);if(!clip.length||clip.length>512*1024)throw err('BAD_AUDIO')
-  console.log('[shazam] origem do token: '+config.source+'; .env '+config.fileStatus)
-  console.log('[shazam] trecho preparado: '+Math.min(12,Math.round(duration-offset))+'s, início '+offset+'s, '+clip.length+' bytes')
-  if(used>=max)return c.reply('Limite diário de reconhecimento atingido.')
-  stage='consultar AudD';used++;billed=true
-  const r=await recognize(clip,token)
-  if(!r?.title||!r?.artist){
-   console.log('[shazam] AudD respondeu sem correspondência')
-   return c.reply('Não encontrei a música nesse trecho. Após 1 minuto, tente outro ponto do áudio: '+c.prefix+'shazam 0 ou '+c.prefix+'shazam 20.')
+  const duration=await duracao(input),count=scanCount(duration,requested)
+  reservation=reserveScan(budget,count,max)
+  if(!reservation){
+   const remaining=Math.max(0,max-budget.used-budget.reserved)
+   return c.reply('Para analisar '+(requested===null?'o áudio inteiro':'esse trecho')+', preciso de '+count+' consulta(s), mas restam '+remaining+' hoje. Envie um trecho menor ou use '+c.prefix+'shazam 20 para analisar a partir de 20 segundos.')
   }
-  console.log('[shazam] reconhecimento concluído')
-  return c.reply(resultText(r))
+  const plan=planScan(duration,requested)
+  console.log('[shazam] origem do token: '+config.source+'; .env '+config.fileStatus)
+  console.log('[shazam] '+(requested===null?'análise completa':'trecho manual')+': '+duration.toFixed(2)+'s; '+count+' consulta(s) planejada(s)')
+  if(count>3)await c.reply('🎵 Analisando o áudio inteiro em '+count+' trechos. Aguarde, isso pode levar alguns minutos.')
+  let index=0
+  const results=await scanAudio(plan,async part=>{
+   stage='converter'
+   const output=path.join(dir,'trecho-'+(++index)+'.mp3')
+   await ffmpeg(clipArgs(input,output,part.offset,part.length))
+   const clip=fs.readFileSync(output);if(!clip.length||clip.length>512*1024)throw err('BAD_AUDIO')
+   fs.rmSync(output,{force:true})
+   console.log('[shazam] trecho '+index+'/'+count+': início '+part.offset.toFixed(2)+'s, duração '+part.length.toFixed(2)+'s')
+   return clip
+  },clip=>recognize(clip,token),()=>{
+   stage='consultar AudD';reservation.attempt();billed=true
+  })
+  console.log('[shazam] análise concluída: '+results.filter(part=>part.match).length+'/'+count+' correspondências')
+  return c.reply(scanReply(results,duration,requested,c.prefix))
  }catch(e){
   const code=typeof e.code==='string'&&/^[A-Z0-9_]{2,40}$/.test(e.code)?e.code:statusOf(e)?'HTTP_'+statusOf(e):'FALHA'
   console.warn('[shazam]',stage,code)
   if(code==='AUDD_900')console.warn('[shazam] AudD retornou código 900 para a chave de '+config.source+'; valor não exibido.')
   return c.reply(errorReply(e,stage,c.prefix))
  }
- finally{active--;if(!billed)cooldowns.delete(c.from);if(dir)fs.rmSync(dir,{recursive:true,force:true})}
+ finally{reservation?.release();active--;inFlight.delete(c.from);if(billed)cooldowns.set(c.from,Date.now());else cooldowns.delete(c.from);if(dir)fs.rmSync(dir,{recursive:true,force:true})}
 }
-module.exports={name:'shazam',description:'Identifica música de áudio/vídeo marcado; opcionalmente indique segundos. Envia até 12s ao AudD.',aliases:['identificarmusica'],execute,extract,recognize,resultText,parseOffset,selectOffset,clipArgs,errorReply,resolveAuddSettings}
+module.exports={name:'shazam',description:'Identifica música de áudio/vídeo marcado; opcionalmente indique segundos. Analisa todo o áudio em trechos de até 12s no AudD.',aliases:['identificarmusica'],execute,extract,recognize,resultText,parseOffset,selectOffset,clipArgs,errorReply,resolveAuddSettings,scanCount,planScan,reserveScan,scanAudio,summarizeMatches,scanReply}
