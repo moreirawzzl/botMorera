@@ -110,6 +110,8 @@ async function downloadYouTube(ctx,item){
  if(!id||!/^[\w-]{11}$/.test(id))return ctx.reply('Link de vídeo inválido.')
  if(activeDownloads>=2)return ctx.reply('Conversor ocupado. Tente novamente em instantes.')
  activeDownloads++
+ const hostedSession='/home/container/privado/youtube-cookies.txt'
+ const sessionFile=process.env.YTDLP_COOKIES_FILE || (fs.existsSync(hostedSession) ? hostedSession : null)
  let dir,stage='baixar a mídia do YouTube'
  try {
   const url='https://www.youtube.com/watch?v='+id
@@ -118,11 +120,11 @@ async function downloadYouTube(ctx,item){
   await ctx.reply('🎵 Preparando '+(video?'vídeo':'áudio')+': '+item.title)
   const authentication=[]
   let filter='!is_live & live_status!=?is_upcoming'
-  if(process.env.YTDLP_COOKIES_FILE){
+  if(sessionFile){
    const session=path.join(dir,'session.txt')
    try{
     // yt-dlp writes its cookie jar back. Isolate concurrent jobs and keep the source read-only.
-    fs.writeFileSync(session,fs.readFileSync(process.env.YTDLP_COOKIES_FILE),{mode:0o600,flag:'wx'})
+    fs.writeFileSync(session,fs.readFileSync(sessionFile),{mode:0o600,flag:'wx'})
    }catch{
     console.error('[play] YTDLP_COOKIES_FILE não pôde ser lido.')
     return ctx.reply('A sessão de música está indisponível. Avise o responsável pelo bot.')
@@ -158,7 +160,7 @@ async function downloadYouTube(ctx,item){
   console.error('[play]',stage,String(details).replace(/https?:\/\/\S+/g,'[url]').slice(0,360))
   const diagnostic=String(error.stderr||error.message||'')
   if(/sign in to confirm|confirm you.re not a bot/i.test(diagnostic)){
-   console.error('[play]',process.env.YTDLP_COOKIES_FILE?'O YouTube pediu login mesmo com a sessão configurada.':'Login solicitado. Configure YTDLP_COOKIES_FILE na hospedagem.')
+   console.error('[play]',sessionFile?'O YouTube pediu login mesmo com a sessão configurada.':'Login solicitado. Configure YTDLP_COOKIES_FILE na hospedagem.')
    return ctx.reply('O YouTube pediu login ao serviço de música. O responsável pelo bot precisa verificar a sessão.')
   }
   if(/HTTP Error 429/i.test(diagnostic))return ctx.reply('O YouTube limitou os pedidos por enquanto. Tente mais tarde.')
