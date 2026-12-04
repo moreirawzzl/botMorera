@@ -8,7 +8,7 @@ const TTL=30*60*1000, MAX_HISTORY=12, MAX_REPLIES=256;
 // Keep a compact recent context for CPUs and machines with limited RAM.
 const compactHistory=history=>{let remaining=1800;const result=[];for(const turn of history.slice(-MAX_HISTORY).reverse()){if(remaining<=0)break;const content=String(turn.content).slice(0,Math.min(600,remaining));result.unshift({...turn,content});remaining-=content.length;}while(result.length>1&&result[0].role==='assistant')result.shift();return result;};
 const greeting=text=>{const q=text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[!?.]+$/g,'').trim();return /^(oi|ola|opa|e ai|eai|salve|fala)$/.test(q)?'E aí! 😄 Tudo certo?':/^(bom dia|boa tarde|boa noite)$/.test(q)?q[0].toUpperCase()+q.slice(1)+'! 😄 Tudo bem?':null;};
-const system = 'Você é o BOT Paneleiro. Troque ideia em português brasileiro, como num papo de WhatsApp. Responda diretamente sobre o assunto da pessoa, em poucas frases completas. Use humor quando combinar. Se faltar um detalhe importante, faça uma pergunta específica. Nunca invente ações, acesso ou fatos.';
+const system = 'Você é o BOT Paneleiro. Troque ideia em português brasileiro, como num papo de WhatsApp. Responda diretamente sobre o assunto da pessoa, em poucas frases completas. Use humor quando combinar. Se faltar um detalhe importante, faça uma pergunta específica. Nunca invente ações, acesso ou fatos. Exemplo de tom: se alguém diz “travei na hora de falar com ela”, cabe responder “O que você ia falar? Bora achar um jeito que soe como você.” Adapte o tom à situação.';
 const plain = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
 
 function commandTopic(text, commands, prefix) {
@@ -55,17 +55,25 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const canContinue=(g,id,quoted)=>!matches(g,id)&&matches(g,quoted);
  function clear(g){generations.set(g,generation(g)+1);for(const [k,r] of replies)if(r.group===g)replies.delete(k);}
  function configure(g,on){if(!groupOk(g))throw Error('Use em grupo.');const next={...settings,groups:on?[...new Set([...settings.groups,g])]:settings.groups.filter(x=>x!==g)};saveSettings(file,next);Object.assign(settings,next);if(!on)clear(g);}
- function remember(g,sent,history){const id=sent?.key?.id;if(!id)return;replies.set(g+'/'+id,{group:g,history:history.slice(-MAX_HISTORY),expires:now()+TTL});prune();}
- async function send(c,text,history,epoch){if(!enabled(c.from)||generation(c.from)!==epoch)return;const result=await c.reply(text);remember(c.from,result,history);}
+ function remember(g,sent,history,sender){const id=sent?.key?.id;if(!id)return;replies.set(g+'/'+id,{group:g,sender,history:history.slice(-MAX_HISTORY),expires:now()+TTL});prune();}
+ async function send(c,text,history,epoch){if(!enabled(c.from)||generation(c.from)!==epoch)return;const result=await c.reply(text);remember(c.from,result,history,c.sender);}
  async function ask(c,text,quoted){
  if(!groupOk(c.from)||!enabled(c.from))return c.reply('IA desligada neste grupo. Um administrador pode ativar com '+c.prefix+'ia on.');
  const user=clean(text);if(!user)return c.reply('Digite sua pergunta ou responda à minha mensagem.');
- const previous=lookup(c.from,quoted),epoch=generation(c.from);
+ let previous = lookup(c.from,quoted);
+ if (!quoted && !c.iaContinuation && c.sender) {
+  previous = [...replies.values()].findLast(reply => reply.group === c.from && reply.sender === c.sender);
+ }
+ const epoch = generation(c.from);
  if(c.iaContinuation&&!previous)return;
  const person=c.from+'/'+String(c.sender||c.info?.key?.participant||'');
  prune();
  if(cooldown.has(person)&&now()-cooldown.get(person)<3000)return c.reply('Aguarde alguns segundos para continuar a conversa.');
- const quick=identityReply(user)||greeting(user);
+ const musicRequest = /\b(?:baixar|baixa|baixo|puxar|pegar|extrair|manda[r]?)\b.{0,45}\b(?:musica|audio|mp3)\b/.test(plain(user));
+ const playHelp = musicRequest && c.iaCommands?.some(cmd => cmd.name === 'play')
+  ? 'Manda ' + c.prefix + 'play nome da música/mp3 e escolhe o resultado pelo número. Pode usar o link do YouTube no lugar do nome também.'
+  : null;
+ const quick=playHelp||identityReply(user)||greeting(user);
  if(!quick&&pending>=1)return c.reply('Estou respondendo outras conversas agora. Tente novamente em alguns segundos.');
  const date=day(now()),used=settings.day===date?settings.used:0;
  if(used>=maxDaily())return c.reply('O limite diário de respostas da IA foi atingido. Volte amanhã.');
