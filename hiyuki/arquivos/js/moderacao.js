@@ -5,7 +5,7 @@ const valid=id=>/^\d+@(s\.whatsapp\.net|lid)$/.test(id)
 const ids=p=>[...new Set([p?.id,p?.jid,p?.lid,p?.phoneNumber].map(norm).filter(valid))]
 const intersects=(a,b)=>a.some(x=>b.includes(x))
 async function resolveIds(sock,values){const out=[...new Set(values)];for(const id of values){try{const map=sock.signalRepository?.lidMapping;const linked=norm(await (id.endsWith('@lid')?map?.getPNForLID?.(id):map?.getLIDForPN?.(id)));if(valid(linked)&&!out.includes(linked))out.push(linked)}catch{}}return out}
-const hasLink=text=>/(?:https?:\/\/|www\.|(?:chat\.whatsapp\.com|wa\.me|t\.me)\/|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|org\.br|net\.br|com|net|org|io|gg|app|dev|xyz|me|site)(?=\b|\/))/i.test(String(text||'').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,''))
+const hasLink=text=>/(?:https?:\/\/|www\.)\S+|(?:chat\.whatsapp\.com|wa\.me|t\.me)\/|(?<![\w@])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d{2,5})?(?:[/?#][^\s]*)?/iu.test(String(text||'').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,''))
 function mentionsAll(m){
  const queue=[m?.message||{}],seen=new Set()
  const wrappers=new Set(['ephemeralMessage','viewOnceMessage','viewOnceMessageV2','viewOnceMessageV2Extension','documentWithCaptionMessage','editedMessage','associatedChildMessage','groupStatusMessage','groupStatusMessageV2'])
@@ -121,13 +121,22 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
    member=participants.find(p=>intersects(ids(p),aliases))
    const self=await resolveIds(sock,[sock.user?.id,sock.user?.lid,sock.user?.phoneNumber].map(norm).filter(valid))
    const owners=await resolveIds(sock,protectedIds.map(norm).filter(valid))
-   if(!member||member.admin||intersects(ids(member),[...self,...owners])||!participants.some(p=>p.admin&&intersects(ids(p),self)))return false
+   if(!member||member.admin||intersects(ids(member),[...self,...owners]))return false
+   const deletionWarningKey='delete/'+jid+'/'+fkey
+   const warnDeletion=async()=>{
+    if(t-(warnings.get(deletionWarningKey)??-Infinity)<60000)return
+    warnings.set(deletionWarningKey,t);if(warnings.size>4000)warnings.delete(warnings.keys().next().value)
+    await sock.sendMessage(jid,{text:'⚠️ Detectei uma infração, mas não consegui apagar a mensagem. Verifique se o bot tem permissão de administrador neste grupo.'}).catch(()=>{})
+   }
+   const botIsAdmin=participants.some(p=>p.admin&&intersects(ids(p),self))
+   if(!botIsAdmin){await warnDeletion();return true}
    const removedMessage=await sock.sendMessage(jid,{delete:m.key}).then(()=>true).catch(e=>{console.warn('Moderação: falha ao apagar mensagem:',e.message);return false})
+   if(!removedMessage&&!punish){await warnDeletion();return true}
    if(!punish){
     if(removedMessage&&mentionAll)await sock.sendMessage(jid,{text:s.customization?.mentionAllWarning||'⚠️ Não é permitido mencionar todos os membros neste grupo.'},{quoted:m}).catch(()=>{})
-    return removedMessage
+    return true
    }
-   const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
+const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
    const target=norm(member.id)||ids(member)[0]
    if(!valid(target))return true
    const removalKey=jid+'/'+target
