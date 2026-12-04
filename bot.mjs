@@ -1,6 +1,7 @@
 import {publicPrivateCommand,createExitFeedback} from './private-feedback.mjs'
 import {GROUP_URL} from './sticker-brand.mjs'
 import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
+import {isStickerLinkCommand} from './sticker-link-policy.mjs'
 import {parseFigAudioArgs,clipDuration} from './figaudio-cut.mjs'
 import {namedRequest} from './message-ingress.mjs'
 import {startCommandReaction} from './command-reactions.mjs'
@@ -409,7 +410,7 @@ async function iniciar() {
       }
       if(!responde(jid))continue
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
-        const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid),donosJid).catch(e=>{console.error('Moderacao:',e.message);return false})
+        const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid),donosJid,isStickerLinkCommand(comando,prefixo(jid))).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
         queueRanking(m)
       }

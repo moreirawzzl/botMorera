@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {createCallGuard} from '../call-guard.mjs'
+import {isStickerLinkCommand} from '../sticker-link-policy.mjs'
 const {createModeration,hasLink}=createRequire(import.meta.url)('../hiyuki/arquivos/js/moderacao.js')
 const group='123@g.us',bot='999@s.whatsapp.net',user='111@s.whatsapp.net',lid='11101@lid',admin='222@s.whatsapp.net'
 function setup(){
@@ -10,7 +11,7 @@ function setup(){
  const sock={user:{id:bot},groupMetadata:async()=>{queries++;return {participants}},sendMessage:async(j,p)=>{actions.push(p)},groupParticipantsUpdate:async(j,ids,action)=>{actions.push({kick:ids,action});return [{status:removeStatus}]}}
  const mod=createModeration({load:()=>db,write:d=>{db=structuredClone(d)},now:()=>time})
  const ctx={from:group,isGroup:true,isAdm:true,isBotAdm:true,botNumber:bot,groupMembers:participants,columbina:sock,prefix:'.',args:['on'],info:{message:{extendedTextMessage:{contextInfo:{mentionedJid:[user]}}}},reply:async t=>{replies.push(t);return t}}
- const inspect=(id,i,text='',brand=null,alt,protectedIds=[])=>mod.inspect(sock,{key:{remoteJid:group,participant:id,participantAlt:alt,id:'m'+i}},text,brand,protectedIds)
+ const inspect=(id,i,text='',brand=null,alt,protectedIds=[],prefix='.')=>mod.inspect(sock,{key:{remoteJid:group,participant:id,participantAlt:alt,id:'m'+i}},text,brand,protectedIds,isStickerLinkCommand(text,prefix))
  return {mod,ctx,inspect,actions,replies,participants,advance:ms=>{time+=ms},queries:()=>queries,deletes:()=>actions.filter(a=>a.delete),kicks:()=>actions.filter(a=>a.kick),failRemoval:()=>{removeStatus='403'}}
 }
 test('local antilink on takes effect even if panel previously said off; respects subsequent panel change',async()=>{
@@ -79,3 +80,21 @@ test('reject failure sends no sticker; group offers do not send sticker to a gro
  assert.deepEqual(events,['fail','group'])
 })
 
+
+test('sticker video commands bypass antilink, not ordinary links or disguised invites',async()=>{
+ const x=setup();await x.mod.configure(x.ctx,'antilink')
+ const allowed=['.figaudio https://vm.tiktok.com/Ab12/','.figaudio https://youtube.com/shorts/H58vbez_m4E 00:25','.fig https://www.instagram.com/reel/A_b1/','.sticker https://x.com/test/status/123','.s https://vimeo.com/123','!figaudio https://fb.watch/abcd/ 25']
+ for(let i=0;i<allowed.length;i++)assert.equal(await x.inspect(user,i,allowed[i],null,undefined,[],allowed[i].startsWith('!')?'!':'.'),false)
+ assert.equal(x.kicks().length,0);assert.equal(x.deletes().length,0)
+ const blocked=['https://vm.tiktok.com/Ab12/','.figaudio https://chat.whatsapp.com/abc','.fig https://x.com/home','.figaudio https://vm.tiktok.com/Ab12/ https://chat.whatsapp.com/abc','.fig https://vimeo.com.evil.example/123','.fig https://vimeo.com/123 spam']
+ for(let i=0;i<blocked.length;i++)assert.equal(await x.inspect(user,i+20,blocked[i]),true)
+ assert.equal(x.kicks().length,blocked.length)
+})
+test('sticker links remain subject to antiflood and silence',async()=>{
+ const x=setup();await x.mod.configure(x.ctx,'antilink');await x.mod.configure(x.ctx,'antiflood')
+ const cmd='.figaudio https://vm.tiktok.com/Ab12/'
+ for(let i=0;i<6;i++)assert.equal(await x.inspect(user,i,cmd),false)
+ assert.equal(await x.inspect(user,6,cmd),true);assert.equal(x.kicks().length,1)
+ const y=setup();await y.mod.configure(y.ctx,'antilink');await y.mod.silence(y.ctx,true)
+ assert.equal(await y.inspect(user,1,cmd),true);assert.equal(y.deletes().length,1);assert.equal(y.kicks().length,0)
+})

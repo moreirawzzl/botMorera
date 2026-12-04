@@ -73,7 +73,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(next.length===list.length)return c.reply('Esse membro não está calado.')
   save(c.from,{...local,silenced:next});return c.reply('🔊 Membro liberado.')
  }
- async function inspect(sock,m,text,brand,protectedIds=[]){
+ async function inspect(sock,m,text,brand,protectedIds=[],stickerLinkAllowed=false){
   const jid=m.key?.remoteJid
   if(!jid?.endsWith('@g.us')||m.key.fromMe||!m.key.id)return false
   const s=effective(jid,brand),silenced=Array.isArray(s.silenced)?s.silenced:[]
@@ -92,7 +92,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
    const stable=identity.find(x=>x.endsWith('@s.whatsapp.net'))||identity[0]
    const fkey=jid+'/'+stable
    const muted=silenced.some(row=>intersects(row,identity)||intersects(row,author))
-   const link=s.antilink&&hasLink(text)
+   const link=s.antilink&&!stickerLinkAllowed&&hasLink(text)
    let a=(flood.get(fkey)||[]).filter(x=>t-x<8000)
    if(s.antiflood){a.push(t);flood.set(fkey,a.slice(-8));if(flood.size>4000)flood.delete(flood.keys().next().value)}
    const floodHit=s.antiflood&&a.length>=7
