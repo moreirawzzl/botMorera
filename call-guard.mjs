@@ -20,7 +20,7 @@ export function getCallMedia(){
  try{const sticker=fs.readFileSync(stickerFile);return isSticker(sticker)?{sticker,audio:null}:null}catch{return null}
 }
 export function getCallSticker(){return getCallMedia()?.sticker||null}
-async function sendCallSticker(sock,jid,media){
+export async function sendMediaSticker(sock,jid,media){
  if(!media.audio)return sock.sendMessage(jid,{sticker:media.sticker})
  const B=await import('@whiskeysockets/baileys'),{montarCampo134}=await import('./lib.mjs'),{brandSticker}=await import('./sticker-brand.mjs')
  const opts={upload:sock.waUploadToServer}
@@ -30,7 +30,7 @@ async function sendCallSticker(sock,jid,media){
  const aud=await B.prepareWAMessageMedia({audio:media.audio.data,mimetype:media.audio.mimetype,seconds:media.audio.seconds},opts)
  return sock.relayMessage(jid,{__raw134:montarCampo134(fig.stickerMessage,aud.audioMessage)},{messageId:(B.generateMessageIDV2||B.generateMessageID)(sock.user.id)})
 }
-export function createCallGuard({getSticker=getCallMedia,sendSticker=sendCallSticker,now=Date.now}={}){
+export function createCallGuard({getSticker=getCallMedia,sendSticker=sendMediaSticker,now=Date.now}={}){
  const seen=new Map(),notified=new Map()
  let recent=[]
  return async function handle(sock,calls,isActive=()=>true){
