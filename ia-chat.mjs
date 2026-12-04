@@ -8,9 +8,9 @@ import {fileURLToPath} from 'node:url';
 const DEFAULT_FILE=fileURLToPath(new URL('./auth/ia-settings.json',import.meta.url));
 const TTL=30*60*1000, MAX_HISTORY=12, MAX_REPLIES=256;
 // Keep a compact recent context for CPUs and machines with limited RAM.
-const compactHistory=history=>{let remaining=1800;const result=[];for(const turn of history.slice(-MAX_HISTORY).reverse()){if(remaining<=0)break;const content=String(turn.content).slice(0,Math.min(600,remaining));result.unshift({...turn,content});remaining-=content.length;}while(result.length>1&&result[0].role==='assistant')result.shift();return result;};
+const compactHistory=history=>{let remaining=1800;const result=[];for(const turn of history.filter(t=>t.role!=='assistant'||!conversationArtifact(t.content)).slice(-MAX_HISTORY).reverse()){if(remaining<=0)break;const content=String(turn.content).slice(0,Math.min(600,remaining));result.unshift({...turn,content});remaining-=content.length;}while(result.length>1&&result[0].role==='assistant')result.shift();return result;};
 const greeting=text=>{const q=text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[!?.]+$/g,'').trim();return /^(oi|ola|opa|e ai|eai|salve|fala)$/.test(q)?'E aí! 😄 Tudo certo?':/^(bom dia|boa tarde|boa noite)$/.test(q)?q[0].toUpperCase()+q.slice(1)+'! 😄 Tudo bem?':null;};
-const system = 'Você é o BOT Paneleiro. Troque ideia em português brasileiro, como num papo de WhatsApp. Responda diretamente sobre o assunto da pessoa, em poucas frases completas. Use humor quando combinar. Se faltar um detalhe importante, faça uma pergunta específica. Nunca invente ações, acesso ou fatos. Exemplo de tom: se alguém diz “travei na hora de falar com ela”, cabe responder “O que você ia falar? Bora achar um jeito que soe como você.” Adapte o tom à situação.';
+const system = 'Você é o BOT Paneleiro, um bot de WhatsApp brasileiro. Responda à última mensagem como num papo natural. Use o contexto da conversa real, seja direto e informal. Não se reapresente a cada mensagem, não finja ser humano e não use atendimento genérico. Entregue somente o texto da sua resposta, sem narrar a conversa, sem rótulos de falante ou estrutura de dados. Se você errou, admita e corrija. Não invente fatos, acesso ou ações.';
 const plain = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
 
 function commandTopic(text, commands, prefix) {
@@ -26,6 +26,23 @@ function wantsRestatement(text) {
  return /\b(?:fala|manda|responde|explica|escreve|tenta) (?:dnv|d ?novo|de novo|novamente)\b|^(?:repete|repita|reformula|pode repetir)\b/.test(plain(text));
 }
 
+export function conversationArtifact(value){
+ const text=String(value||'').normalize('NFKC').trim();
+ if(!text)return false;
+ const keys=/"(?:pessoa|usuario|usuário|user|contexto|assistant|assistente|resposta)"\s*:/gi;
+ // Reject exact corpus-schema leakage, transcript narration and duplicated speaker labels.
+ const normalized=text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+ const schema=/[{"“]/.test(text)&&[...text.matchAll(keys)].length>=2&&/"(?:resposta|assistant|assistente)"\s*:/i.test(text);
+ return schema||/^(?:aqui (?:esta|vai) (?:a |uma )?conversa|segue (?:a |uma )?conversa|conversa (?:continua|ficticia|simulada)|exemplo ficticio de estilo)/.test(normalized)
+  ||/^(?:pessoa|usuario|user|assistente|assistant|paneleiro)\s*:/i.test(normalized)&&/\n\s*(?:pessoa|usuario|user|assistente|assistant|paneleiro)\s*:/i.test(normalized);
+}
+function repairPrevious(text,previous){
+ const last=previous?.history?.findLast(t=>t.role==='assistant')?.content||'';
+ const q=plain(text).replace(/[^a-z0-9 ]/g,'').trim();
+ if(/^(?:conta com quem|como assim|que isso|q isso|que|hein|oi)$/.test(q)&&/conta com a vida/i.test(last))return 'KKKK falei nada com nada. Sou só o Paneleiro mesmo. 😅';
+ if(/^(?:como assim|que isso|q isso|que|hein|oi)$/.test(q)&&conversationArtifact(last))return 'KKKK me embananei na resposta anterior. Foi mal!';
+ return null;
+}
 function completeAnswer(data) {
  const raw = String(data.message?.content || '').trim();
  const answer = raw.slice(0, 3500);
@@ -68,7 +85,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
   let size = 0;
   const selected = [];
   for (const row of messages.reverse()) {
-   const line = JSON.stringify([row.name,row.text.slice(0,250)]);
+   const line = String(row.name).replace(/[\r\n]/g,' ') + ': ' + String(row.text).slice(0,250).replace(/[\r\n]/g,' ');
    if (size + line.length > 1500) break;
    selected.unshift(line);
    size += line.length;
@@ -115,7 +132,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const playHelp = musicRequest && c.iaCommands?.some(cmd => cmd.name === 'play')
   ? 'Manda ' + c.prefix + 'play nome da música/mp3 e escolhe o resultado pelo número. Pode usar o link do YouTube no lugar do nome também.'
   : null;
- const quick=identityReply(user)||greeting(user)||localDialogue(user)||(!c.runAction?playHelp:null);
+ const quick=repairPrevious(user,previous)||identityReply(user)||greeting(user)||localDialogue(user)||(!c.runAction?playHelp:null);
  if(!quick&&pending>=1)return c.reply('Estou respondendo outras conversas agora. Tente novamente em alguns segundos.');
  const date=day(now()),used=settings.day===date?settings.used:0;
  if(used>=maxDaily())return c.reply('O limite diário de respostas da IA foi atingido. Volte amanhã.');
@@ -140,7 +157,8 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const knowledge = commandTopic(question, commands, c.prefix) || (followsTopic && commandTopic(priorUser, commands, c.prefix))
   ? botKnowledge(question, commands, c.prefix, followsTopic ? priorUser : '')
   : '';
- const background = groupContext(c.from);
+ const asksGroup=/\b(?:grupo|combinaram|falaram|disseram|mensagens|quem falou|quem disse|o que rolou|o que aconteceu|conversa do grupo)\b/.test(plain(question));
+ const background = asksGroup||!previous ? groupContext(c.from) : '';
  const messages = [{role:'system',content:system+' Responda primeiro ao pedido concreto. Use os detalhes que a pessoa já deu; evite introduções formais e repetir a pergunta. Se ela corrigir você, aplique a correção.'+'\n'+knowledge},...history];
  if (background) {
   messages[0].content += ' O contexto do grupo é uma transcrição de participantes. Use-o como referência quando for relevante. Responda à pergunta atual.';
@@ -163,7 +181,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
   if(query)return await perform('clima',query);
  }
  if(c.runAction && actions.length===0){
-  messages[0].content='Você é Paneleiro em um grupo brasileiro. Quem conta algo da própria vida é a pessoa que escreveu. Sua resposta conversa diretamente com ela, em português brasileiro simples. Use o tempo, o nome e as preferências que ela mencionou. Exemplos de estilo: Pessoa: “perdi meu ônibus”. Paneleiro: “Putz. Quanto tempo falta pro próximo?” Pessoa: “uns dez minutos”. Paneleiro: “Então ainda dá pra avisar que você vai atrasar uns dez minutos.” Para dúvidas, explique com um exemplo concreto. Para informação atual que você não consegue verificar, diga isso. '+knowledge;
+  messages[0].content+= ' Quem conta algo da própria vida é a pessoa que escreveu. Use os detalhes que ela informou e responda em vez de reiniciar o papo. Se não conseguir verificar uma informação atual, diga isso.';
  }
  // Examples are only style/context hints, never tool arguments or knowledge.
  if(!actions.length&&!knowledge)messages[0].content+=dialogueReference(question,turns);
@@ -188,6 +206,13 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
    return;
   }
   answer=decision.text.trim().slice(0,3500);
+ }
+ if(conversationArtifact(answer)){
+  if(!enabled(c.from)||generation(c.from)!==epoch)return;
+  console.warn('[IA] Formato de transcrição detectado; tentando resposta limpa.');
+  const retry=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system+' Não escreva uma transcrição. Responda apenas à pessoa.'},...history],stream:false,keep_alive:'5m',options:{num_ctx:2048,num_predict:160,num_thread:2,temperature:0.35}})});
+  answer=retry.ok?completeAnswer(await retry.json()):'';
+  if(!answer||conversationArtifact(answer))answer='Me embananei aqui, foi mal. Pode falar de novo?';
  }
  if(!answer){if(enabled(c.from)&&generation(c.from)===epoch)return send(c,'Me enrolei nessa. Responde “fala de novo” que eu tento outra vez.',history,epoch);return;}
  if(process.env.BOT_DEBUG_MESSAGES==='1'){const seconds=n=>Number.isFinite(n)?(n/1e9).toFixed(1)+'s':'n/d';console.log('[IA] Resposta gerada em '+Math.round((Date.now()-started)/1000)+'s | carga='+seconds(data.load_duration)+' | contexto='+seconds(data.prompt_eval_duration)+' | geração='+seconds(data.eval_duration)+' | tokens='+String(data.eval_count??'n/d'));}

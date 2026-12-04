@@ -144,3 +144,52 @@ test('encaminha a previsão para a cidade e respeita indisponibilidade de ferram
  assert.equal(weatherQuery('e amanhã?',[],null),null)
  assert.equal(weatherQuery('vai chover semana que vem em Santos?',[],'clima'),null)
 })
+
+
+test('affection gets a casual reply without a new model conversation',async t=>{
+ const x=setup(t);
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('bot, eu te amo ainda.',null,{runAction:async()=>{},iaActions:[]}));
+ assert.match(x.sent.at(-1).text,/tamo junto/);
+ assert.equal(x.calls.length,0);
+});
+test('repairs the screenshot nonsensical answer when challenged',async t=>{
+ let calls=0;
+ const x=setup(t,{request:async(url,opts)=>{
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  calls++;
+  return Response.json({message:{content:'Olá, eu sou Paneleiro, o bot que conta com a vida.'}});
+ }});
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('conversa comigo'));
+ x.advance();
+ await x.ai.execute(x.context('conta com quem?',x.sent.at(-1).id,{iaContinuation:true}));
+ assert.match(x.sent.at(-1).text,/falei nada com nada/);
+ assert.equal(calls,1);
+});
+test('leaked corpus transcript is never sent; retry keeps real history and no template',async t=>{
+ const calls=[];
+ const x=setup(t,{request:async(url,opts)=>{
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  calls.push(JSON.parse(opts.body));
+  return Response.json({message:{content:calls.length===1?'Aqui está a conversa contínua: {"pessoa":"oi","resposta":"como posso ajudar"}':'Putz, o que rolou?'}});
+ }});
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('Tô desanimado hoje',null,{runAction:async()=>{},iaActions:[]}));
+ assert.equal(x.sent.at(-1).text,'Putz, o que rolou?');
+ assert.equal(calls.length,2);
+ assert.equal(calls[1].messages.at(-1).content,'Tô desanimado hoje');
+ assert.doesNotMatch(calls[1].messages[0].content,/"pessoa"|"resposta"|Exemplo fictício/);
+});
+test('repeated invalid output produces conversational fallback, not an internal transcript',async t=>{
+ let calls=0;
+ const x=setup(t,{request:async(url)=>{
+  if(url.endsWith('/tags'))return Response.json({models:[{name:'qwen2.5:0.5b'}]});
+  calls++;
+  return Response.json({message:{content:'Pessoa: oi\nAssistente: ola'}});
+ }});
+ await x.ai.execute(x.context('on'));
+ await x.ai.execute(x.context('Como foi o jogo?'));
+ assert.equal(calls,2);
+ assert.match(x.sent.at(-1).text,/Me embananei/);
+});

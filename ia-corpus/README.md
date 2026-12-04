@@ -9,4 +9,4 @@ Seleção editorial e adaptações originais ao estilo de WhatsApp de quatro bas
 
 A íntegra da licença Apache-2.0 está em LICENSE-Apache-2.0.txt. A atribuição acima não implica endosso dos autores.
 
-O bot carrega a seleção local em tempo de execução. Somente exemplos tematicamente relevantes são incluídos no prompt, com limite de tamanho. Isso é aprendizado em contexto (few-shot), não ajuste dos pesos do modelo Ollama. Nenhum download em produção nem API externa de IA é necessário.
+O bot carrega a seleção local em tempo de execução. Respostas curtas revisadas são usadas por correspondência exata; para as demais conversas, a seleção temática adiciona apenas a orientação de estilo derivada do padrão do corpus, sem copiar diálogos ou JSON no prompt. Não há ajuste dos pesos do modelo Ollama. Nenhum download em produção nem API externa de IA é necessário.

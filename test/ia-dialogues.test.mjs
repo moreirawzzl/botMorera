@@ -21,12 +21,12 @@ test('local small talk recognizes informal spelling, but never intercepts a subs
 });
 test('style examples stay bounded, relevant, and separate from instructions',()=>{
  const prompt=dialogueReference('Eu tô tão desanimado');
- assert.match(prompt,/Exemplo fictício/);
- assert.match(prompt,/desanimado|pra baixo|medo/);
+ assert.match(prompt,/Acolha/);
+ assert.doesNotMatch(prompt,/"pessoa"|"resposta"|Exemplo fictício/);
  assert.ok(prompt.length<660);
  assert.equal(dialogueReference('Qual a capital do Japão?'),'');
  assert.doesNotMatch(dialogueReference('agora explica'),/"contexto"/);
- assert.match(dialogueReference('e como mantenho o foco?',[{role:'user',content:'Tenho muitos projetos'},{role:'assistant',content:'Organiza por prioridade.'}]),/"contexto"/);
+ assert.match(dialogueReference('e como mantenho o foco?',[{role:'user',content:'Tenho muitos projetos'},{role:'assistant',content:'Organiza por prioridade.'}]),/Continue o assunto real/);
 });
 test('real path includes style reference for dialogue, not tool requests; greetings work without model',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ia-dialogues-'));
@@ -44,10 +44,11 @@ test('real path includes style reference for dialogue, not tool requests; greeti
  assert.match(replies.at(-1),/Fala/);
  time+=4000;
  await ai.execute(ctx('Tô desanimado hoje'));
- assert.match(calls[0].messages[0].content,/Exemplo fictício/);
+ assert.match(calls[0].messages[0].content,/Acolha/);
+ assert.doesNotMatch(calls[0].messages[0].content,/"pessoa"|"resposta"|Exemplo fictício/);
  assert.equal(calls[0].messages.at(-1).content,'Tô desanimado hoje');
  time+=4000;
  await ai.execute({...ctx('toca essa música'),iaActions:[{name:'play',description:'música'}]});
  assert.ok(calls[1].format);
- assert.doesNotMatch(calls[1].messages[0].content,/Exemplo fictício/);
+ assert.doesNotMatch(calls[1].messages[0].content,/Exemplo fictício|"pessoa"|"resposta"/);
 });

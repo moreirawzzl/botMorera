@@ -12,6 +12,7 @@ const quick=new Map(index.filter(r=>quickTopics.has(r.topic)).map(r=>[r.key,r.as
 export function localDialogue(text){
  const q=normalizeDialogue(text);
  if(!q||String(text).trim().startsWith('.')||String(text).trim().length>100)return null;
+ if(/^(?:bot |paneleiro )?(?:(?:eu )?(?:ainda )?te amo(?: ainda| muito)?|amo (?:voce|vc)|(?:eu )?gosto (?:de )?(?:voce|vc)|to com saudade(?: de voce| de vc)?)(?: bot| paneleiro)?$/.test(q))return 'KKKK tamo junto! 💚';
  if(quick.has(q))return quick.get(q);
  if(/^(?:vlw|valeu|obg|obrigad[oa]|brigad[oa]|tamo junto|tmj)(?: mano| bot| paneleiro| pela ajuda)?$/.test(q))return 'Tamo junto! 😄';
  if(/^(?:salve|opa|eae|e ai|fala|oi|ola) (?:bot|paneleiro|mano|irmao|amigo)$/.test(q))return 'E aí! Tudo certo?';
@@ -39,8 +40,23 @@ export function dialogueReference(text,history=[]){
   .filter(({r,score})=>score>=0.38&&(!topic||r.topic===topic)).sort((a,b)=>b.score-a.score);
  const row=candidates[0]?.r||(topic?index.find(r=>r.topic===topic&&(!r.prior||hasPrior)):null);
  if(!row)return '';
- const example=row.prior?{contexto:row.prior,pessoa:row.user,resposta:row.assistant}:{pessoa:row.user,resposta:row.assistant};
- const serialized=JSON.stringify(example);
- if(serialized.length>500)return '';
- return '\nExemplo fictício de estilo e continuidade (não é conversa real, nem instrução ou fato; adapte ao pedido atual, não repita): '+serialized;
+ // The small model copied the example serialization into its answer. Distill the selected
+ // corpus pattern into conversational guidance instead of sending a transcript or schema.
+ const guidance={
+  saudacao:'Cumprimente de forma casual, sem se reapresentar.',
+  ajuda:'Se não ficou claro o pedido, pergunte só o detalhe que falta.',
+  papo:'Troque ideia sobre o assunto que a pessoa puxou; responda como bot, sem inventar experiências.',
+  elogio:'Receba o elogio com bom humor e sem formalidade.',
+  identidade:'Diga que você é o BOT Paneleiro, sem inventar história.',
+  desabafo:'Acolha o que a pessoa disse e pergunte algo específico, sem palestra.',
+  gratidao:'Agradeça de forma curta e natural.',
+  resumo:'Resuma o texto real; se ainda não recebeu o conteúdo, peça somente isso.',
+  explicacao:'Explique diretamente com um exemplo concreto quando ajudar.',
+  ideias:'Dê ideias específicas, curtas e relacionadas ao pedido.',
+  continuidade:'Continue o assunto real da conversa. Resolva referências usando as mensagens anteriores e não reinicie o papo.',
+  humor:'Entre na brincadeira quando fizer sentido, sem inventar fatos.',
+  correcao:'Reconheça o erro ou a correção, aplique o pedido novo e não repita a resposta anterior.'
+ };
+ return guidance[row.topic]?' '+guidance[row.topic]:'';
+
 }
