@@ -81,11 +81,11 @@ async function permissaoGrupo(c) {
   if (!c.isDono) return c.reply('Só um dono pode configurar o responsável deste grupo.')
   if (!c.isGroup) return c.reply('Use este comando dentro do grupo que deseja configurar.')
   const action = (c.args[0] || '').toLowerCase()
-  if (action === 'listar') {
+  if (action === 'listar' || !action) {
     const delegate = getGroupDelegate(c.from)
     if (!delegate) return c.reply('Nenhum responsável delegado neste grupo.')
     const id = delegate.ids.find(value => value.endsWith('@s.whatsapp.net')) || delegate.ids[0]
-    return c.reply('Responsável do grupo: ' + id.split('@')[0] + '\nComandos: ' + delegate.commands.map(name => c.prefix + name).join(', '))
+    return c.reply('Responsável do grupo: ' + id.split('@')[0] + '\nComandos: ' + delegate.commands.map(name => c.prefix + name).join(', ') + '\nUse ' + c.prefix + 'admgrupo remover para retirar.')
   }
   if (action === 'remover') {
     return c.reply(removeGroupDelegate(c.from) ? '✅ Responsável delegado removido deste grupo.' : 'Não há responsável delegado neste grupo.')
@@ -93,7 +93,7 @@ async function permissaoGrupo(c) {
 
   const mentions = context(c).mentionedJid || []
   if (mentions.length !== 1 || c.args.length !== 1 || !c.args[0].startsWith('@')) {
-    return c.reply('Uso: ' + c.prefix + 'admgrupo @pessoa\nComandos liberados: ' + groupDelegateCommands.map(name => c.prefix + name).join(', ') + '\nUse ' + c.prefix + 'admgrupo listar ou ' + c.prefix + 'admgrupo remover.')
+    return c.reply('Uso: ' + c.prefix + 'admgrupo @pessoa (ou ' + c.prefix + 'responsavel @pessoa)\nComandos liberados: ' + groupDelegateCommands.map(name => c.prefix + name).join(', ') + '\nUse ' + c.prefix + 'admgrupo listar ou ' + c.prefix + 'admgrupo remover.')
   }
 
   const mention = mentions[0]
@@ -227,7 +227,9 @@ export async function quoteImage(ctx){
 }
 export function registerExtras(manager) {
   manager.commands.set('perm',plugin('perm','dono','Gerencia acesso aos comandos de dono',permissaoDono))
-  manager.commands.set('admgrupo',plugin('admgrupo','dono','Define o responsável por comandos permitidos neste grupo',permissaoGrupo))
+  const groupDelegatePlugin=plugin('admgrupo','dono','Define o responsável por comandos permitidos neste grupo',permissaoGrupo,['responsavel'])
+  manager.commands.set('admgrupo',groupDelegatePlugin)
+  manager.commands.set('responsavel',{...groupDelegatePlugin,name:'responsavel',isAlias:true,originalName:'admgrupo'})
   const list=[
     ...['off','on','offlist'].map(action=>plugin(action,'dono',({off:'Restringe pessoa ao atendimento comercial',on:'Remove restrição comercial',offlist:'Lista pessoas em modo OFF'})[action],c=>offCommand(c,action))),
     plugin('add','admin','Adiciona membro ou envia convite privado quando a adição é bloqueada',async c=>{
@@ -267,6 +269,6 @@ export function registerExtras(manager) {
       const id=await target(c); if(!id)return c.reply('Marque uma pessoa, informe o número ou responda à mensagem.'); if((await ownerIds(c.columbina,[id])).some(owner=>configuredOwnerIds(c).includes(owner))||id===await canonical(c.columbina,c.columbina.user?.id))return c.reply('Não é possível bloquear o dono ou o bot.');
       if(action==='unmute'){delete entries[id]; data[scope]=entries;save(data);return c.reply('Usuário desbloqueado neste escopo.');}
       const duration=c.args.find(a=>/^\d+[mhd]$/i.test(a)); const invalid=c.args.filter(a=>a!=='global'&&!a.startsWith('@')&&!/^\+?\d{10,15}$/.test(a)&&a!==duration); if(invalid.length)return c.reply('Tempo inválido. Use 10m, 2h ou 7d.'); let expires=0; if(duration){const n=Number(duration.slice(0,-1));const ms=n*({m:60000,h:3600000,d:86400000}[duration.slice(-1).toLowerCase()]); if(!Number.isSafeInteger(ms)||ms<60000||ms>365*86400000)return c.reply('Use um prazo de 1 minuto a 365 dias.'); expires=Date.now()+ms;} entries[id]=expires; data[scope]=entries;save(data);return c.reply('🔇 Usuário bloqueado '+(global?'globalmente':'neste grupo')+' '+(duration?'por '+duration:'até o desbloqueio')+'.');
-    }))
+    },action==='unmute'?['desmute','desmutar']:[]))
   ]; for(const p of list){manager.commands.set(p.name,p);for(const a of p.aliases)manager.commands.set(a,{...p,name:a,isAlias:true,originalName:p.name})}
 }

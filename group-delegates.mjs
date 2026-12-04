@@ -9,7 +9,7 @@ const normalize = id => {
   try { return jidNormalizedUser(String(id || '')) } catch { return '' }
 }
 
-export const groupDelegateCommands = Object.freeze(['addaura', 'tiraraura', 'distribuiraura', 'mute', 'unmute'])
+export const groupDelegateCommands = Object.freeze(['addaura', 'tiraraura', 'distribuiraura', 'mute', 'unmute', 'resenha'])
 
 function read() {
   if (!fs.existsSync(file)) return {}
