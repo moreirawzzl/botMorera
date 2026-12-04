@@ -8,7 +8,29 @@ const TTL=30*60*1000, MAX_HISTORY=12, MAX_REPLIES=256;
 // Keep a compact recent context for CPUs and machines with limited RAM.
 const compactHistory=history=>{let remaining=1800;const result=[];for(const turn of history.slice(-MAX_HISTORY).reverse()){if(remaining<=0)break;const content=String(turn.content).slice(0,Math.min(600,remaining));result.unshift({...turn,content});remaining-=content.length;}while(result.length>1&&result[0].role==='assistant')result.shift();return result;};
 const greeting=text=>{const q=text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[!?.]+$/g,'').trim();return /^(oi|ola|opa|e ai|eai|salve|fala)$/.test(q)?'E aí! 😄 Tudo certo?':/^(bom dia|boa tarde|boa noite)$/.test(q)?q[0].toUpperCase()+q.slice(1)+'! 😄 Tudo bem?':null;};
-const system='Você é o BOT Paneleiro, o bot de WhatsApp deste grupo. Converse em primeira pessoa, em português do Brasil, com jeito informal e zoeiro. Responda ao que a pessoa acabou de dizer e leve em conta as mensagens anteriores. Quando fizer sentido, puxe assunto com uma pergunta curta. Se pedirem ajuda, explique como usar o comando. Não diga que executou comandos pelo chat. Não invente informações ou acesso à internet. Preserve a privacidade.';
+const system = 'Você é o BOT Paneleiro. Troque ideia em português brasileiro, como num papo de WhatsApp. Responda diretamente sobre o assunto da pessoa, em poucas frases completas. Use humor quando combinar. Se faltar um detalhe importante, faça uma pergunta específica. Nunca invente ações, acesso ou fatos.';
+const plain = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
+
+function commandTopic(text, commands, prefix) {
+ const normalized = plain(text);
+ const words = normalized.split(/[^a-z0-9_-]+/);
+ const askingHow = /\b(usar|jogar|ativar|desativar|funciona|ajuda com)\b/.test(normalized);
+ return /\b(comandos?|figurinha[s]?|menu do bot)\b/.test(plain(text)) ||
+  commands.some(cmd => [cmd.name, ...(cmd.aliases || [])].some(name =>
+   text.includes(prefix + name) || (askingHow && words.includes(plain(name)))));
+}
+
+function wantsRestatement(text) {
+ return /\b(?:fala|manda|responde|explica|escreve|tenta) (?:dnv|d ?novo|de novo|novamente)\b|^(?:repete|repita|reformula|pode repetir)\b/.test(plain(text));
+}
+
+function completeAnswer(data) {
+ const raw = String(data.message?.content || '').trim();
+ const answer = raw.slice(0, 3500);
+ if (data.done_reason !== 'length' && raw.length === answer.length) return answer;
+ const complete = answer.match(/^[\s\S]*[.!?…](?=\s|$)/u);
+ return complete ? complete[0] : '';
+}
 function identityReply(text) {
  const q=text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[?!.,]/g,'').trim();
  if (/^(?:quem (?:e voce|e vc|voce e|vc e)|qual (?:e )?(?:o )?(?:seu|teu) nome|como (?:voce|vc) se chama)$/.test(q))
@@ -50,18 +72,29 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  const next={...settings,day:date,used:used+1};
  try{saveSettings(file,next);Object.assign(settings,next);}catch(e){console.error('IA: falha ao salvar contador.');return c.reply('Não consegui reservar o uso da IA. Tente novamente.');}
  cooldown.set(person,now());
- const history=compactHistory([...(previous?.history||[]),{role:'user',content:user}]);
+ let turns = previous?.history || [];
+ let question = user;
+ const lastQuestion = turns.findLastIndex(turn => turn.role === 'user');
+ if (lastQuestion >= 0 && wantsRestatement(user)) {
+  question = turns[lastQuestion].content;
+  turns = turns.slice(0, lastQuestion);
+ }
+ const history = compactHistory([...turns, {role:'user', content:question}]);
  if(quick){await send(c,quick,[...history,{role:'assistant',content:quick}],epoch);return;}
  pending++;
  try{
  const started=Date.now();if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[IA] Gerando resposta local');
- const priorUser=previous?.history?.findLast(turn=>turn.role==='user')?.content || '';
- const knowledge=botKnowledge(user,c.iaCommands || [],c.prefix,priorUser);
- const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system+'\n'+knowledge},...history],stream:false,keep_alive:'5m',options:{num_ctx:1024,num_predict:64,num_thread:2,temperature:0.65}})});
+ const commands = c.iaCommands || [];
+ const priorUser = turns.findLast(turn => turn.role === 'user')?.content || '';
+ const followsTopic = /^(?:e |como assim|qual deles|como faz|contra voce)/.test(plain(question));
+ const knowledge = commandTopic(question, commands, c.prefix) || (followsTopic && commandTopic(priorUser, commands, c.prefix))
+  ? botKnowledge(question, commands, c.prefix, followsTopic ? priorUser : '')
+  : '';
+ const response=await request('http://127.0.0.1:11434/api/chat',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model:model(),messages:[{role:'system',content:system+'\n'+knowledge},...history],stream:false,keep_alive:'5m',options:{num_ctx:2048,num_predict:160,num_thread:2,temperature:0.65}})});
  if(!response.ok){const status=response.status;console.error('IA: Ollama HTTP '+status);if(!enabled(c.from)||generation(c.from)!==epoch)return;return c.reply(c.isDono&&status===404?'Modelo local não encontrado. Execute ollama pull '+model():'Estou indisponível no momento. Tente novamente mais tarde.');}
  const data=await response.json();
- const answer=String(data.message?.content||'').trim().slice(0,3500);
- if(!answer){if(enabled(c.from)&&generation(c.from)===epoch)return c.reply('Não consegui formular uma resposta. Tente perguntar de outro jeito.');return;}
+ const answer=completeAnswer(data);
+ if(!answer){if(enabled(c.from)&&generation(c.from)===epoch)return send(c,'Me enrolei nessa. Responde “fala de novo” que eu tento outra vez.',history,epoch);return;}
  if(process.env.BOT_DEBUG_MESSAGES==='1'){const seconds=n=>Number.isFinite(n)?(n/1e9).toFixed(1)+'s':'n/d';console.log('[IA] Resposta gerada em '+Math.round((Date.now()-started)/1000)+'s | carga='+seconds(data.load_duration)+' | contexto='+seconds(data.prompt_eval_duration)+' | geração='+seconds(data.eval_duration)+' | tokens='+String(data.eval_count??'n/d'));}
  await send(c,answer,[...history,{role:'assistant',content:answer}],epoch);
  }catch(e){console.error('IA: falha de comunicação',e.name);if(enabled(c.from)&&generation(c.from)===epoch)return c.reply(c.isDono?'Não consegui gerar a resposta. Confira o Ollama e o console.':'Estou indisponível no momento. Tente novamente mais tarde.');}
