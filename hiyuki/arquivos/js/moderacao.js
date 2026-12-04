@@ -1,48 +1,122 @@
 const fs=require('node:fs'),path=require('node:path')
 const file=path.resolve(__dirname,'../../database/moderacao.json')
-let settings={}
-try{settings=JSON.parse(fs.readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')console.error('Moderacao:',e.message)}
-const flood=new Map(),seen=new Map(),violations=new Map(),adminAlerts=new Map()
-function configure(c,type){
- if(!c.isGroup||!c.isAdm)return c.reply('Somente administradores do grupo.')
- const action=(c.args[0]||'').toLowerCase(),current=settings[c.from]||{}
- if(action==='status')return c.reply(type+': '+(current[type]?'ligado':'desligado')+'.')
- if(!['on','off'].includes(action))return c.reply(type+': '+(current[type]?'ligado':'desligado')+'. Use '+c.prefix+type+' on/off.')
- const next={...settings,[c.from]:{...current,[type]:action==='on'}}
- fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(next));fs.renameSync(file+'.tmp',file);settings=next
- return c.reply(type+' '+(action==='on'?(type==='modalert'?'ligado. Para gerar alertas, ative também '+c.prefix+'antilink ou '+c.prefix+'antiflood; o bot precisa ser admin.':'ligado. O bot precisa ser admin para apagar mensagens.'):'desligado.'))
-}
-const norm=id=>String(id||'').replace(/:\d+@/,'@')
-async function inspect(sock,m,text,brand){
- const jid=m.key.remoteJid,local=settings[jid]||{}
- const s=brand?{antilink:brand.antilink??local.antilink,antiflood:brand.antiflood??local.antiflood,modalert:local.modalert,customization:brand.customization}:local
- if(!jid?.endsWith('@g.us')||m.key.fromMe||!s||(!s.antilink&&!s.antiflood))return false
- const id=m.key.participant||m.key.participantAlt;if(!id)return false
- const now=Date.now(),key=jid+'/'+m.key.id
- if(seen.has(key))return false;seen.set(key,now);if(seen.size>4096)seen.delete(seen.keys().next().value)
- const fkey=jid+'/'+norm(id)
- let a=(flood.get(fkey)||[]).filter(t=>now-t<8000)
- if(s.antiflood){a.push(now);flood.set(fkey,a.slice(-8));if(flood.size>4000)flood.delete(flood.keys().next().value)}
- const link=s.antilink&&/(?:https?:\/\/|www\.|chat\.whatsapp\.com\/|wa\.me\/)/i.test(text||'')
- if(!link&&!(s.antiflood&&a.length>=7))return false
- const meta=await sock.groupMetadata(jid),ids=[m.key.participant,m.key.participantAlt].filter(Boolean).map(norm),self=[sock.user?.id,sock.user?.lid].filter(Boolean).map(norm)
- const matches=(p,list)=>[p.id,p.lid,p.phoneNumber].filter(Boolean).some(x=>list.includes(norm(x)))
- if(meta.participants.some(p=>p.admin&&matches(p,ids))||!meta.participants.some(p=>p.admin&&matches(p,self)))return false
- await sock.sendMessage(jid,{delete:m.key})
- if(link||a.length===7)await sock.sendMessage(jid,{text:link?(s.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.'):(s.customization?.floodWarning||'⚠️ Evite enviar muitas mensagens seguidas.')},{quoted:m}).catch(()=>{})
- const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=10*60*1000
- const recent=(violations.get(violationKey)||[]).filter(t=>now-t<windowMs);recent.push(now);violations.set(violationKey,recent)
- if(violations.size>4000)violations.delete(violations.keys().next().value)
- if(s.modalert&&recent.length>=3&&now-(adminAlerts.get(violationKey)||0)>=windowMs){
-  const offender=norm(id)
-  const admins=[...new Set(meta.participants.filter(p=>p.admin).flatMap(p=>[p.phoneNumber,p.id,p.lid]).filter(Boolean).map(norm).filter(x=>!self.includes(x)&&!ids.includes(x)))].slice(0,5)
-  if(admins.length){
-   const mentions=[offender,...admins]
-   const alertText='🚨 Aviso aos administradores: @'+offender.split('@')[0]+' teve '+recent.length+' infrações de '+(link?'link':'mensagens em sequência')+' nos últimos 10 minutos. Verifiquem o grupo.\nAdmins: '+admins.map(x=>'@'+x.split('@')[0]).join(' ')
-   await sock.sendMessage(jid,{text:alertText,mentions}).then(()=>adminAlerts.set(violationKey,now)).catch(()=>{})
-   if(adminAlerts.size>4000)adminAlerts.delete(adminAlerts.keys().next().value)
+const norm=id=>String(id||'').trim().replace(/:\d+@/,'@').toLowerCase()
+const valid=id=>/^\d+@(s\.whatsapp\.net|lid)$/.test(id)
+const ids=p=>[...new Set([p?.id,p?.jid,p?.lid,p?.phoneNumber].map(norm).filter(valid))]
+const intersects=(a,b)=>a.some(x=>b.includes(x))
+async function resolveIds(sock,values){const out=[...new Set(values)];for(const id of values){try{const map=sock.signalRepository?.lidMapping;const linked=norm(await (id.endsWith('@lid')?map?.getPNForLID?.(id):map?.getLIDForPN?.(id)));if(valid(linked)&&!out.includes(linked))out.push(linked)}catch{}}return out}
+const hasLink=text=>/(?:https?:\/\/|www\.|(?:chat\.whatsapp\.com|wa\.me|t\.me)\/|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|org\.br|net\.br|com|net|org|io|gg|app|dev|xyz|me|site)(?=\b|\/))/i.test(String(text||'').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,''))
+function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')console.error('Moderacao:',e.message);return {}}},write=next=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(next));fs.renameSync(file+'.tmp',file)},now=Date.now}={}){
+ let settings=load()
+ const flood=new Map(),seen=new Map(),violations=new Map(),adminAlerts=new Map(),warnings=new Map(),metadata=new Map()
+ function save(jid,s){const next={...settings,[jid]:s};write(next);settings=next}
+ function effective(jid,brand){
+  let local=settings[jid]||{},overrides={...(local.overrides||{})},changed=false
+  const out={...local,customization:brand?.customization}
+  for(const type of ['antilink','antiflood']){
+   const panel=brand?.[type]
+   if(typeof panel!=='boolean')continue
+   const override=overrides[type]
+   if(override&&override.panel===panel)out[type]=override.value
+   else{
+    out[type]=panel
+    if(override){delete overrides[type];changed=true}
+   }
   }
+  if(changed)save(jid,{...local,overrides})
+  return out
  }
- return true
+ function configure(c,type){
+  if(!c.isGroup||!c.isAdm)return c.reply('Somente administradores do grupo.')
+  const action=(c.args?.[0]||'').toLowerCase(),current=effective(c.from,c.brand)
+  if(!['on','off'].includes(action))return c.reply(type+': '+(current[type]?'ligado':'desligado')+'. Use '+c.prefix+type+' on/off.')
+  if(action==='on'&&type!=='modalert'&&c.isBotAdm===false)return c.reply('Promova o bot a administrador antes de ativar esta proteção.')
+  const local=settings[c.from]||{},value=action==='on',overrides={...(local.overrides||{})}
+  if(typeof c.brand?.[type]==='boolean')overrides[type]={panel:c.brand[type],value}
+  else delete overrides[type]
+  save(c.from,{...local,[type]:value,overrides})
+  return c.reply(type+' '+(value?'ligado. O bot precisa ser admin para apagar mensagens.':'desligado.'))
+ }
+ function seed(jid,participants){
+  if(!Array.isArray(participants))return
+  metadata.set(jid,{participants,expires:now()+120_000});if(metadata.size>500)metadata.delete(metadata.keys().next().value)
+ }
+ function invalidate(jid){metadata.delete(jid)}
+ async function members(sock,jid){
+  const cached=metadata.get(jid)
+  if(cached?.expires>now())return cached.participants
+  if(cached?.pending)return cached.pending
+  const pending=Promise.resolve().then(()=>sock.groupMetadata(jid)).then(meta=>{
+   if(!Array.isArray(meta?.participants))throw Error('Metadados inválidos')
+   seed(jid,meta.participants);return meta.participants
+  }).catch(e=>{if(metadata.get(jid)?.pending===pending)metadata.delete(jid);throw e})
+  metadata.set(jid,{pending});return pending
+ }
+ async function silence(c,on){
+  if(!c.isGroup||!c.isAdm)return c.reply('Somente administradores podem calar ou liberar membros.')
+  const local=settings[c.from]||{},list=Array.isArray(local.silenced)?local.silenced:[]
+  const ctx=c.info?.message?.extendedTextMessage?.contextInfo||c.info?.message?.imageMessage?.contextInfo||{}
+  const target=norm(ctx.mentionedJid?.[0]||ctx.participant)
+  if(!valid(target))return c.reply('Marque uma pessoa ou responda a uma mensagem com '+c.prefix+(on?'calar':'descalar')+'.')
+  const participants=c.groupMembers||[],targetIds=await resolveIds(c.columbina||{},[target]),member=participants.find(p=>intersects(ids(p),targetIds))
+  const aliases=member?[...new Set([...ids(member),...targetIds])]:targetIds
+  if(on){
+   if(c.isBotAdm===false)return c.reply('Promova o bot a administrador para apagar mensagens.')
+   if(!member)return c.reply('Não encontrei esse membro no grupo.')
+   const protectedIds=[c.botNumber,c.columbina?.user?.id,c.columbina?.user?.lid,...(c.donosJid||[])].map(norm)
+   if(member.admin||intersects(aliases,protectedIds))return c.reply('Não é possível calar administradores ou o bot.')
+   if(list.some(row=>intersects(row,aliases)))return c.reply('Essa pessoa já está calada neste grupo.')
+   save(c.from,{...local,silenced:[...list,aliases]});seed(c.from,participants)
+   return c.reply('🔇 Membro calado. As próximas mensagens dele serão apagadas neste grupo. Use '+c.prefix+'descalar para liberar.')
+  }
+  const next=list.filter(row=>!intersects(row,aliases))
+  if(next.length===list.length)return c.reply('Esse membro não está calado.')
+  save(c.from,{...local,silenced:next});return c.reply('🔊 Membro liberado.')
+ }
+ async function inspect(sock,m,text,brand){
+  const jid=m.key?.remoteJid
+  if(!jid?.endsWith('@g.us')||m.key.fromMe||!m.key.id)return false
+  const s=effective(jid,brand),silenced=Array.isArray(s.silenced)?s.silenced:[]
+  if(!s.antilink&&!s.antiflood&&!silenced.length)return false
+  const author=[m.key.participant,m.key.participantAlt].map(norm).filter(valid)
+  if(!author.length)return false
+  const key=jid+'/'+m.key.id,t=now()
+  if(seen.has(key))return seen.get(key)
+  const operation=(async()=>{
+   let participants,member
+   // Count floods locally; consult group metadata only when deletion may be required.
+   const aliases=await resolveIds(sock,author)
+   const cached=metadata.get(jid)
+   if(cached?.expires>now()){participants=cached.participants;member=participants.find(p=>intersects(ids(p),aliases))}
+   const identity=member?[...new Set([...ids(member),...aliases])]:aliases
+   const stable=identity.find(x=>x.endsWith('@s.whatsapp.net'))||identity[0]
+   const fkey=jid+'/'+stable
+   const muted=silenced.some(row=>intersects(row,identity)||intersects(row,author))
+   const link=s.antilink&&hasLink(text)
+   let a=(flood.get(fkey)||[]).filter(x=>t-x<8000)
+   if(s.antiflood){a.push(t);flood.set(fkey,a.slice(-8));if(flood.size>4000)flood.delete(flood.keys().next().value)}
+   if(!muted&&!link&&!(s.antiflood&&a.length>=7))return false
+   participants=participants||await members(sock,jid);member=member||participants.find(p=>intersects(ids(p),aliases))
+   const self=await resolveIds(sock,[sock.user?.id,sock.user?.lid,sock.user?.phoneNumber].map(norm).filter(valid))
+   if(!member||member.admin||!participants.some(p=>p.admin&&intersects(ids(p),self)))return false
+   await sock.sendMessage(jid,{delete:m.key})
+   if(muted)return true
+   const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
+   if(t-(warnings.get(violationKey)??-Infinity)>=60000){
+    warnings.set(violationKey,t);if(warnings.size>4000)warnings.delete(warnings.keys().next().value)
+    await sock.sendMessage(jid,{text:link?(s.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.'):(s.customization?.floodWarning||'⚠️ Evite enviar muitas mensagens seguidas.')}).catch(()=>{})
+   }
+   const recent=(violations.get(violationKey)||[]).filter(x=>t-x<windowMs);recent.push(t);violations.set(violationKey,recent)
+   if(violations.size>4000)violations.delete(violations.keys().next().value)
+   if(s.modalert&&recent.length>=3&&t-(adminAlerts.get(violationKey)??-Infinity)>=windowMs){
+    const admins=participants.filter(p=>p.admin&&!intersects(ids(p),self)&&!intersects(ids(p),author)).map(p=>ids(p)[0]).filter(Boolean).slice(0,5)
+    if(admins.length){await sock.sendMessage(jid,{text:'🚨 Aviso aos administradores: @'+stable.split('@')[0]+' teve '+recent.length+' infrações de '+reason+' nos últimos 10 minutos.',mentions:[stable,...admins]}).then(()=>adminAlerts.set(violationKey,t)).catch(()=>{});if(adminAlerts.size>4000)adminAlerts.delete(adminAlerts.keys().next().value)}
+   }
+   return true
+  })()
+  seen.set(key,operation);if(seen.size>4096)seen.delete(seen.keys().next().value)
+  try{return await operation}catch(e){seen.delete(key);throw e}
+ }
+ return {configure,inspect,silence,invalidate}
 }
-module.exports={configure,inspect}
+module.exports={...createModeration(),createModeration,hasLink}

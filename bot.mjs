@@ -1,3 +1,4 @@
+import {handleCalls} from './call-guard.mjs'
 import {brandSticker} from './sticker-brand.mjs'
 import {createInventoryGate} from './panel-inventory.mjs'
 import {isLiveMessage,suppressSignalKeyLogs} from './message-ingress.mjs'
@@ -370,7 +371,7 @@ async function iniciar() {
       const conteudo = Baileys.normalizeMessageContent
         ? Baileys.normalizeMessageContent(m.message)
         : m.message
-      const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
+      const texto = conteudo?.videoMessage?.caption ?? conteudo?.imageMessage?.caption ?? conteudo?.documentMessage?.caption ?? conteudo?.extendedTextMessage?.text ?? conteudo?.conversation
       const comando = (texto || '').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu, '').trim()
       const jid = m.key.remoteJid
       if(ativo!==sock){debugMessage('ignorado: socket não ativo');continue;}
@@ -380,16 +381,16 @@ async function iniciar() {
         if(direct&&incoming&&aoVivo&&!historico&&!m.key.fromMe){const now=Date.now(),key=jid+'/'+m.key.id;if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value);privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value);try{await sock.sendMessage(jid,{text:'👋 Olá! Sou o BOT Paneleiro.\n\nMeus comandos funcionam apenas em grupos. Entre no grupo oficial:\nhttps://chat.whatsapp.com/KGvIx3xCT3WE3wfMuLIOLd'},{quoted:m});}catch(e){privateNotices.delete(jid);console.error('Aviso privado:',e.message);}}}
         continue;
       }
-      const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
-      if(/^\.(andrade|moreira|ambos)$/i.test(comando)){
-        if(!restricted&&aoVivo&&!historico)await sock.sendMessage(jid,{text:'O Bot Paneleiro agora usa uma única conta; a troca de sessão por grupo foi desativada.'},{quoted:m})
-        continue
-      }
       if(!responde(jid))continue
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
         const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid)).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
         queueRanking(m)
+      }
+      const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
+      if(/^\.(andrade|moreira|ambos)$/i.test(comando)){
+        if(!restricted&&aoVivo&&!historico)await sock.sendMessage(jid,{text:'O Bot Paneleiro agora usa uma única conta; a troca de sessão por grupo foi desativada.'},{quoted:m})
+        continue
       }
       // Auto Sticker: only new ordinary group media, bounded queue and no bot loops.
       if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&autoSticker.enabled(jid)){
@@ -482,7 +483,9 @@ async function iniciar() {
   }
   sock.ev.on('messages.upsert', ({ messages, type }) => receber(messages, false, type).catch(e => console.log(e.message)))
   sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.log(e.message)) })
-  sock.ev.on('group-participants.update', evento => {if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
+  sock.ev.on('call', calls=>{if(ativo===sock)void handleCalls(sock,calls,()=>ativo===sock).catch(()=>console.warn('Chamadas: falha ao processar evento.'))})
+  sock.ev.on('groups.update', updates=>{for(const group of updates||[])if(group.id)moderacao.invalidate(group.id)})
+  sock.ev.on('group-participants.update', evento => {moderacao.invalidate(evento.id);if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
 }
 
 if (!ffmpegDisponivel) {
