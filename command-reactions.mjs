@@ -2,7 +2,7 @@
 // Plugin-specific reactions can refine it. Never remove the acknowledgement at completion.
 const groups=[
  ['🎵','play youtube mp4 spotify shazam identificarmusica letra tomp3 musica limparmusicas'],
- ['🎨','figaudio fig sticker s figurinha figu figfrase frase quote toimg togif roubar brat emojimix autosticker gartic desenho'],
+ ['🎨','figaudio fig sticker s figurinha figu figfrase frase quote toimg togif roubar brat emojimix autosticker auto-sticker stickerauto gartic desenho'],
  ['🐂','corno rankcorno addpontocorno addcorno tirarpontocorno tirarcorno tirarpontoscorno removercorno'],
  ['🐾','adotarpet meupet alimentarpet aguapet daraguapet beberpet banhopet brincarpet'],
  ['🧠','akinator adivinhepersonagem quiz termo anagrama forca charada enigma adivinhe'],
