@@ -439,7 +439,13 @@ async function iniciar() {
           autoPending++;
           fila=fila.catch(()=>{}).then(async()=>{
             if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donosJid)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
-            await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:async()=>{}});
+            const finishReaction=reactCommand(m,'autosticker');
+            try {
+              await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:reason=>{throw Error(reason)}});
+            } catch(error) {
+              void finishReaction(true);
+              throw error;
+            }
           }).catch(e=>console.error('Auto Sticker:',e.message)).finally(()=>{autoPending--});
         }
       }
