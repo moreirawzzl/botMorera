@@ -47,6 +47,7 @@ const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = Bailey
 // ================== CONFIGURACAO ==================
 const DURACAO_MAXIMA = 10               // segundos de video/audio aproveitados
 const LIMITE_FIGURINHA = 900 * 1024     // bytes (o WhatsApp aceita ate ~1 MB)
+const AUTO_STICKER_MAX_INPUT_BYTES = 32 * 1024 * 1024
 // ==================================================
 
 const logger = pino({ level: 'silent' })
@@ -143,18 +144,41 @@ async function responderTexto(sock, jid, texto, solicitacao) {
   await sock.sendMessage(jid, { text: texto }, solicitacao ? { quoted: solicitacao } : {})
 }
 
-async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 0) {
+async function downloadAutoStickerVideo(m) {
+  const content=Baileys.normalizeMessageContent(m.message)||m.message
+  const item=content?.videoMessage
+  if(!item)return null
+  const parts=[];let totalBytes=0
+  for await(const part of await Baileys.downloadContentFromMessage(item,'video')) {
+    totalBytes+=part.length
+    if(totalBytes>AUTO_STICKER_MAX_INPUT_BYTES)throw Error('Auto Sticker: vídeo acima de 32 MB; envie um menor.')
+    parts.push(part)
+  }
+  return Buffer.concat(parts,totalBytes)
+}
+async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 0, { automatico = false } = {}) {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'figsom-'))
   try {
     console.log('Baixando video...')
-    const buf = link ? await downloadStickerVideo(link) : await downloadMediaMessage(m, 'buffer', {}, {
+    const buf = link ? await downloadStickerVideo(link) : automatico ? await downloadAutoStickerVideo(m) : await downloadMediaMessage(m, 'buffer', {}, {
       logger,
       reuploadRequest: sock.updateMediaMessage
     })
+    if(!buf)return false
     const entrada = path.join(pasta, 'entrada.mp4')
     fs.writeFileSync(entrada, buf)
 
     if (!(await temAudio(entrada))) {
+      if (automatico) {
+        const total=await duracao(entrada)
+        const segundos=clipDuration(total,0,DURACAO_MAXIMA)
+        if(!segundos)throw Error('Não consegui verificar a duração do vídeo.')
+        const webpPath=path.join(pasta,'figurinha.webp')
+        const sticker=await gerarFigurinha(entrada,webpPath,segundos,LIMITE_FIGURINHA,0)
+        if(!vigente())return false
+        await sock.sendMessage(jid,{sticker},{quoted:solicitacao})
+        return true
+      }
       if (vigente()) await responderTexto(sock, jid, 'Esse video nao tem audio. Mande um video com som para eu fazer a figurinha com som.', solicitacao)
       return
     }
@@ -211,6 +235,7 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
     if (ativo !== sock) throw e
     console.log('ERRO:', e)
     await responderTexto(sock, jid, 'Nao consegui fazer a figurinha: ' + (e.message || e), solicitacao)
+    if (automatico) throw e
   } finally {
     fs.rmSync(pasta, { recursive: true, force: true })
   }
@@ -433,7 +458,7 @@ async function iniciar() {
       if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&autoSticker.enabled(jid)){
         const item=conteudo?.imageMessage||conteudo?.videoMessage;
         const key=jid+'/'+m.key.id;
-        if(item&&!item.viewOnce&&!m.message.viewOnceMessage&&!m.message.viewOnceMessageV2&&!m.message.viewOnceMessageV2Extension&&(!conteudo.videoMessage||(Number(item.seconds)>0&&Number(item.seconds)<=10))&&Number(item.fileLength||0)<=8*1024*1024&&!autoSeen.has(key)&&autoPending<3&&Date.now()-(autoCooldown.get(jid)||0)>=4000){
+        if(item&&!item.viewOnce&&!m.message.viewOnceMessage&&!m.message.viewOnceMessageV2&&!m.message.viewOnceMessageV2Extension&&(!conteudo.videoMessage||Number(item.seconds)>0)&&Number(item.fileLength||0)<=(conteudo.videoMessage?AUTO_STICKER_MAX_INPUT_BYTES:8*1024*1024)&&!autoSeen.has(key)&&autoPending<3&&Date.now()-(autoCooldown.get(jid)||0)>=4000){
           autoSeen.add(key);if(autoSeen.size>4096)autoSeen.delete(autoSeen.values().next().value);
           autoCooldown.set(jid,Date.now());if(autoCooldown.size>4096)autoCooldown.delete(autoCooldown.keys().next().value);
           autoPending++;
@@ -441,7 +466,16 @@ async function iniciar() {
             if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donosJid)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
             const finishReaction=reactCommand(m,'autosticker');
             try {
-              await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:reason=>{throw Error(reason)}});
+              if (conteudo.videoMessage) {
+                const original = { ...m, message: conteudo }
+                const autoVigente = () => {
+                  const disabled = panelPolicies.get(jid)?.disabledCommands || []
+                  return ativo === sock && responde(jid) && autoSticker.enabled(jid) && !panelDenied(jid) && !disabled.includes('autosticker') && !disabled.includes('sticker')
+                }
+                await processarVideo(sock, original, jid, autoVigente, original, undefined, 0, { automatico: true })
+              } else {
+                await convertMedia('sticker',{info:{...m,message:conteudo},columbina:sock,from:jid,q:'inteira',autoSticker:true,reply:reason=>{throw Error(reason)}})
+              }
             } catch(error) {
               void finishReaction(true);
               throw error;

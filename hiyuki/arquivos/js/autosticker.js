@@ -8,6 +8,6 @@ async function configure(c){
  if(!['on','off','ligar','desligar'].includes(op))return c.reply('Auto Sticker: '+(enabled(c.from)?'ligado':'desligado')+'. Use '+c.prefix+'autosticker on/off.');
  const active=['on','ligar'].includes(op),data=read();if(active)data[c.from]=true;else delete data[c.from];
  fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(data));fs.renameSync(file+'.tmp',file);
- return c.reply(active?'✅ Auto Sticker ligado! Fotos e vídeos de até 10 segundos viram figurinhas automaticamente.':'❌ Auto Sticker desligado.');
+ return c.reply(active?'✅ Auto Sticker ligado! Fotos viram figurinhas; vídeos com áudio enviam figurinha sonora de até 10 segundos. Vídeos de até 32 MB são aceitos.':'❌ Auto Sticker desligado.');
 }
 module.exports={enabled,configure};
