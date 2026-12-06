@@ -32,8 +32,17 @@ export async function downloadStickerVideo(raw){
   const file=path.join(dir,name),size=fs.statSync(file).size
   if(!size||size>maxBytes)throw Error('size')
   return fs.readFileSync(file)
- }catch{
-  throw Error(post.platform+' não entregou um vídeo público de até 32 MB. Você também pode enviar o vídeo aqui e responder a ele com o comando.')
+ }catch(error){
+  const failure = Error(post.platform+' não entregou um vídeo público de até 32 MB. Você também pode enviar o vídeo aqui e responder a ele com o comando.')
+  // Keep transient errors visible to the existing one-retry policy without exposing URLs or logs.
+  const status = error.response?.status ?? error.statusCode ?? error.cause?.status
+  const detail = [error.message, error.stderr, error.cause?.message].join(' ')
+  failure.code = error.cause?.code ?? error.code
+  failure.statusCode = status ?? Number(detail.match(/HTTP(?: Error)?[: ]+(408|425|429|500|502|503|504)\b/i)?.[1] ?? 0)
+  if (!failure.statusCode && /timed? ?out|connection reset|socket hang up|fetch failed|temporarily unavailable|serviço de download do TikTok está indisponível|^no media\b/i.test(detail)) {
+    failure.statusCode = 503
+  }
+  throw failure
  }finally{active--;if(dir)fs.rmSync(dir,{recursive:true,force:true})}
 }
 
