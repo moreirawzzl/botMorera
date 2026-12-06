@@ -156,15 +156,37 @@ async function downloadAutoStickerVideo(m) {
   }
   return Buffer.concat(parts,totalBytes)
 }
+// Retry only the media transfer. Repeating relayMessage could duplicate the sticker.
+async function transferirMidia(transferir, vigente) {
+  try {
+    return await transferir()
+  } catch (erro) {
+    const status = erro.response?.status ?? erro.output?.statusCode ?? erro.statusCode
+    const temporario = [408, 425, 429, 500, 502, 503, 504].includes(status)
+      || /ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|EPIPE|socket hang up|timed? ?out|fetch failed|empty video/i.test(erro.code + ' ' + erro.message)
+    if (!temporario || !vigente()) throw erro
+    await new Promise(resolve => setTimeout(resolve, 1200))
+    if (!vigente()) throw erro
+    return transferir()
+  }
+}
+
 async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 0, { automatico = false } = {}) {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'figsom-'))
   try {
     console.log('Baixando video...')
-    const buf = link ? await downloadStickerVideo(link) : automatico ? await downloadAutoStickerVideo(m) : await downloadMediaMessage(m, 'buffer', {}, {
-      logger,
-      reuploadRequest: sock.updateMediaMessage
-    })
-    if(!buf)return false
+    const buf = await transferirMidia(async () => {
+      let video
+      if (link) video = await downloadStickerVideo(link)
+      else if (automatico) video = await downloadAutoStickerVideo(m)
+      else video = await downloadMediaMessage(m, 'buffer', {}, {
+        logger,
+        reuploadRequest: sock.updateMediaMessage
+      })
+      if (!video?.length) throw Error('Empty video')
+      return video
+    }, vigente)
+    if (!vigente()) return false
     const entrada = path.join(pasta, 'entrada.mp4')
     fs.writeFileSync(entrada, buf)
 
@@ -200,11 +222,11 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
 
     console.log('Enviando arquivos para o WhatsApp...')
     const upload = sock.waUploadToServer
-    const fig = await Baileys.prepareWAMessageMedia({ sticker: webp }, { upload, logger })
-    const aud = await Baileys.prepareWAMessageMedia(
+    const fig = await transferirMidia(() => Baileys.prepareWAMessageMedia({ sticker: webp }, { upload, logger }), vigente)
+    const aud = await transferirMidia(() => Baileys.prepareWAMessageMedia(
       { audio: ogg, mimetype: 'audio/ogg; codecs=opus', seconds: segundosAudio },
       { upload, logger }
-    )
+    ), vigente)
 
     const sticker = fig.stickerMessage
     sticker.isAnimated = true
@@ -539,7 +561,14 @@ async function iniciar() {
       let video = m
       if (!conteudo.videoMessage) {
         const contexto = conteudo.extendedTextMessage?.contextInfo
-        const citado = Baileys.normalizeMessageContent(contexto?.quotedMessage)
+        let citado = Baileys.normalizeMessageContent(contexto?.quotedMessage)
+        if (contexto?.stanzaId && !citado?.videoMessage?.viewOnce) {
+          const original = sock.paneleiroQuotedMedia.get(jid, contexto.stanzaId)
+          const videoCitado = citado?.videoMessage
+          if (original?.type === 'video' && (!videoCitado?.mediaKey?.length || !videoCitado.directPath)) {
+            citado = { videoMessage: original.item }
+          }
+        }
         if (!citado?.videoMessage || !contexto.stanzaId) {
           video = undefined
         } else {
