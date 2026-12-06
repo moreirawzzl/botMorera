@@ -13,16 +13,27 @@ export function parseClipStart(value){
  return null;
 }
 export function parseFigAudioArgs(args,{quotedLink,hasVideo=false}={}){
- const tokens=String(args||'').trim().split(/\s+/).filter(Boolean);
+ const parts=String(args||'').split('|');
+ if(parts.length>2)return null;
+ const tokens=parts[0].trim().split(/\s+/).filter(Boolean);
  const links=tokens.filter(t=>/^https?:\/\//i.test(t));
  const times=tokens.filter(t=>!/^https?:\/\//i.test(t));
  if(links.length>1||times.length>1||(hasVideo&&links.length))return null;
  const start=times.length?parseClipStart(times[0]):0;
  if(start===null)return null;
  const link=hasVideo?undefined:links[0]||(typeof quotedLink==='string'&&/^https?:\/\/\S+$/i.test(quotedLink)?quotedLink:undefined);
+ if(parts.length===2){
+  const end=parseClipStart(parts[1]);
+  if(!times.length||end===null||end<=start||end-start>10+1e-9)return null;
+  return {link,start,end};
+ }
  return {link,start};
 }
-export function clipDuration(total,start,max=10){
+export function clipDuration(total,start,max=10,end){
+ if(end!==undefined){
+  if(!Number.isFinite(end)||end<=start)return 0;
+  max=Math.min(max,end-start);
+ }
  if(!Number.isFinite(start)||start<0)return 0;
  if(Number.isFinite(total)&&total>0)return Math.max(0,Math.min(max,total-start));
  return start===0?max:0;

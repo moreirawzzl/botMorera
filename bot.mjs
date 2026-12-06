@@ -163,7 +163,7 @@ async function transferirMidia(transferir, vigente) {
   } catch (erro) {
     const status = erro.response?.status ?? erro.output?.statusCode ?? erro.statusCode
     const temporario = [408, 425, 429, 500, 502, 503, 504].includes(status)
-      || /ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|EPIPE|socket hang up|timed? ?out|fetch failed|empty video/i.test(erro.code + ' ' + erro.message)
+      || /AUDIO_UPLOAD_INCOMPLETE|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|EPIPE|socket hang up|timed? ?out|fetch failed|empty video/i.test(erro.code + ' ' + erro.message)
     if (!temporario || !vigente()) throw erro
     await new Promise(resolve => setTimeout(resolve, 1200))
     if (!vigente()) throw erro
@@ -171,7 +171,7 @@ async function transferirMidia(transferir, vigente) {
   }
 }
 
-async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 0, { automatico = false } = {}) {
+async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 0, { automatico = false, end } = {}) {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'figsom-'))
   try {
     console.log('Baixando video...')
@@ -206,7 +206,7 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
     }
 
     const total = await duracao(entrada)
-    const segundos = clipDuration(total, start, DURACAO_MAXIMA)
+    const segundos = clipDuration(total, start, DURACAO_MAXIMA, end)
     if (!segundos) {
       if (vigente()) await responderTexto(sock, jid, total > 0 ? 'O segundo inicial precisa ser menor que a duração do vídeo ('+total.toFixed(1)+'s).' : 'Não consegui verificar a duração desse vídeo. Tente sem informar um segundo inicial.', solicitacao)
       return
@@ -218,15 +218,27 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
     await gerarAudio(entrada, oggPath, segundos, start)
     const webp = brandSticker(await gerarFigurinha(entrada, webpPath, segundos, LIMITE_FIGURINHA, start))
     const ogg = fs.readFileSync(oggPath)
-    const segundosAudio = Math.max(1, Math.round(await duracao(oggPath)))
+    const audioDuration = await duracao(oggPath)
+    if (!audioDuration || !(await temAudio(oggPath))) {
+      throw Error('O trecho escolhido não gerou áudio. Confira o intervalo do vídeo.')
+    }
+    const segundosAudio = Math.max(1, Math.round(audioDuration))
 
     console.log('Enviando arquivos para o WhatsApp...')
     const upload = sock.waUploadToServer
     const fig = await transferirMidia(() => Baileys.prepareWAMessageMedia({ sticker: webp }, { upload, logger }), vigente)
-    const aud = await transferirMidia(() => Baileys.prepareWAMessageMedia(
-      { audio: ogg, mimetype: 'audio/ogg; codecs=opus', seconds: segundosAudio },
-      { upload, logger }
-    ), vigente)
+    const aud = await transferirMidia(async () => {
+      const result = await Baileys.prepareWAMessageMedia(
+        { audio: ogg, mimetype: 'audio/ogg; codecs=opus', seconds: segundosAudio },
+        { upload, logger }
+      )
+      const audio = result?.audioMessage
+      if (!audio?.mediaKey?.length || !audio.fileSha256?.length || !audio.fileEncSha256?.length ||
+          !(audio.directPath || audio.url)) {
+        throw Object.assign(Error('WhatsApp devolveu um upload de áudio incompleto.'), { code: 'AUDIO_UPLOAD_INCOMPLETE' })
+      }
+      return result
+    }, vigente)
 
     const sticker = fig.stickerMessage
     sticker.isAnimated = true
@@ -335,7 +347,7 @@ async function iniciar() {
         }
         const video = pedido.video && Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.video, 'base64'))
         const panelStarted=Date.now();
-        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao, pedido.link, pedido.start ?? 0).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
+        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao, pedido.link, pedido.start ?? 0, { end: pedido.end }).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
         if (!vigente()) return
         if (enviada && pedido.offline) {
           delete pedido.video
@@ -344,7 +356,7 @@ async function iniciar() {
           salvar()
         }
       } else if (!pedido.aviso) {
-        await responderTexto(sock, pedido.jid, 'Responda a um vídeo com '+prefixo(pedido.jid)+'figaudio, use o comando na legenda ou envie '+prefixo(pedido.jid)+'figaudio <link do vídeo> [segundo inicial]. Exemplo: '+prefixo(pedido.jid)+'figaudio <link> 25.', solicitacao)
+        await responderTexto(sock, pedido.jid, 'Responda a um vídeo com '+prefixo(pedido.jid)+'figaudio, use o comando na legenda ou envie '+prefixo(pedido.jid)+'figaudio <link> 18 | 20 para recortar do segundo 18 ao 20.', solicitacao)
       }
       if (pedido.aviso) {
         await responderTexto(sock, pedido.jid, 'Desculpa, estava off, toma sua figurinha!', solicitacao)
@@ -584,7 +596,7 @@ async function iniciar() {
         registro.pedidos[chave] = null
         salvar()
         const finishReaction = reactCommand(m,'figaudio')
-        try { await responderTexto(sock,jid,'Use '+prefix+'figaudio <link> 25 ou '+prefix+'figaudio 00:25 respondendo a um vídeo. Informe apenas um link e um segundo inicial válido.',m) } finally { void finishReaction(true) }
+        try { await responderTexto(sock,jid,'Use '+prefix+'figaudio <link> 18 | 20 ou responda a um vídeo com '+prefix+'figaudio 18 | 20. O fim deve ser maior que o início. Máximo de 10 segundos.',m) } finally { void finishReaction(true) }
         continue
       }
       registro.pedidos[chave] = {
@@ -593,6 +605,7 @@ async function iniciar() {
         solicitacao: Buffer.from(Baileys.proto.WebMessageInfo.encode(m).finish()).toString('base64'),
         link: cut.link,
         start: cut.start,
+        end: cut.end,
         video: video && Buffer.from(Baileys.proto.WebMessageInfo.encode(video).finish()).toString('base64')
       }
       salvar()

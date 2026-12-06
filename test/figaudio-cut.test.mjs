@@ -61,3 +61,13 @@ test('real FFmpeg seek starts both video and audio at the same position', {skip:
  ffmpeg([...clipInputArgs(file,start),'-t',String(seconds),'-vf','fps=15,scale=64:64','-c:v','libwebp','-q:v','60','-loop','0','-an',webp])
  assert.ok(fs.statSync(webp).size>0)
 })
+
+test('intervalo explícito usa a mesma duração para imagem e áudio',()=>{
+ const link='https://www.tiktok.com/@central.da.resenha3/video/7710020794163809556?is_from_webapp=1&sender_device=pc'
+ assert.deepEqual(parseFigAudioArgs(link+' 18 | 20'),{link,start:18,end:20})
+ assert.deepEqual(parseFigAudioArgs('00:18|00:20',{quotedLink:link}),{link,start:18,end:20})
+ assert.deepEqual(parseFigAudioArgs('18|20',{hasVideo:true}),{link:undefined,start:18,end:20})
+ assert.equal(clipDuration(40,18,10,20),2)
+ assert.equal(clipDuration(19,18,10,20),1)
+ for(const raw of ['18|18','20|18','18|','|20','18|20|21','18|29','18|abc'])assert.equal(parseFigAudioArgs(raw),null)
+})
