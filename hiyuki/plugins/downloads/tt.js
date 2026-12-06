@@ -17,15 +17,41 @@ function trustedMedia(url) {
     domains.some(domain => url.hostname === domain || url.hostname.endsWith('.' + domain))
 }
 
+function providerError(message, status) {
+  return Object.assign(new Error(message), {statusCode: status})
+}
+
 async function download(link) {
   const signal = AbortSignal.timeout(60000)
+  try {
+    return await fetchVideo(link, signal)
+  } catch (error) {
+    const retryable = [408, 425, 500, 502, 503, 504].includes(error.statusCode)
+      || /ECONNRESET|ETIMEDOUT|EAI_AGAIN|UND_ERR_SOCKET/.test(error.cause?.code || error.code)
+    if (!retryable || signal.aborted) throw error
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    signal.throwIfAborted()
+    try {
+      return await fetchVideo(link, signal)
+    } catch (lastError) {
+      // The caller also retries network errors. Keep one retry budget per command.
+      console.warn("TikTok: segunda tentativa falhou", lastError.statusCode || lastError.name)
+      throw Error("O serviço não conseguiu entregar o vídeo após duas tentativas.")
+    }
+  }
+}
+
+async function fetchVideo(link, signal) {
   const info = await fetch(provider + '/api/', {
     method:'POST', body:new URLSearchParams({url:link}), signal, redirect:'error'
   })
-  if (!info.ok) throw Error('O serviço de download do TikTok está indisponível.')
+  if (!info.ok) {
+    await info.body?.cancel()
+    throw providerError('O serviço de download do TikTok está indisponível.', info.status)
+  }
   const result = await info.json()
   if (Number(result.code) !== 0 || typeof result.data?.play !== 'string' || !result.data.play)
-    throw Error('O serviço não encontrou um vídeo público sem marca-d’água nesse link.')
+    throw providerError('O serviço não encontrou um vídeo público sem marca-d’água nesse link.', 503)
   let url = new URL(result.data.play, provider)
   for (let redirects = 0; redirects <= 4; redirects++) {
     if (!trustedMedia(url)) break
@@ -37,7 +63,12 @@ async function download(link) {
       url = new URL(location,url)
       continue
     }
-    if (!response.ok || !response.body) throw Error('O serviço não liberou o arquivo desse vídeo.')
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      // Refresh the temporary media URL once when the CDN rejects it.
+      const status = [403, 404, 410].includes(response.status) || !response.body ? 503 : response.status
+      throw providerError('O serviço não liberou o arquivo desse vídeo.', status)
+    }
     if (Number(response.headers.get('content-length')) > maxBytes) {
       await response.body.cancel()
       throw Error('Esse vídeo ultrapassa 32 MB.')
@@ -50,7 +81,7 @@ async function download(link) {
       parts.push(part)
     }
     const bytes = Buffer.concat(parts,length)
-    if (bytes.toString('ascii',4,8) !== 'ftyp') throw Error('O serviço não devolveu um vídeo MP4.')
+    if (bytes.toString('ascii',4,8) !== 'ftyp') throw providerError('O serviço não devolveu um vídeo MP4.', 502)
     return bytes
   }
   throw Error('O endereço de download fornecido pelo serviço é incompatível.')
