@@ -171,6 +171,30 @@ async function transferirMidia(transferir, vigente) {
   }
 }
 
+// Check the audio referenced by the outgoing sticker before relaying it once.
+async function conferirAudioPublicado(audio, ogg) {
+  const controller = new AbortController()
+  let stream
+  const timer = setTimeout(() => {
+    controller.abort()
+    stream?.destroy?.()
+  }, 6000)
+  try {
+    stream = await Baileys.downloadContentFromMessage(audio, 'audio', {
+      options: { signal: controller.signal, timeout: 6000 }
+    })
+    let offset = 0
+    for await (const chunk of stream) {
+      if (!ogg.subarray(offset, offset + chunk.length).equals(chunk)) return false
+      offset += chunk.length
+    }
+    return !controller.signal.aborted && offset === ogg.length
+  } finally {
+    clearTimeout(timer)
+    stream?.destroy?.()
+  }
+}
+
 async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 0, { automatico = false, end } = {}) {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'figsom-'))
   try {
@@ -226,7 +250,6 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
 
     console.log('Enviando arquivos para o WhatsApp...')
     const upload = sock.waUploadToServer
-    const fig = await transferirMidia(() => Baileys.prepareWAMessageMedia({ sticker: webp }, { upload, logger }), vigente)
     const aud = await transferirMidia(async () => {
       const result = await Baileys.prepareWAMessageMedia(
         { audio: ogg, mimetype: 'audio/ogg; codecs=opus', seconds: segundosAudio },
@@ -240,6 +263,8 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
       return result
     }, vigente)
 
+    if (!vigente()) return
+    const fig = await transferirMidia(() => Baileys.prepareWAMessageMedia({ sticker: webp }, { upload, logger }), vigente)
     const sticker = fig.stickerMessage
     sticker.isAnimated = true
     sticker.width = 512
@@ -259,9 +284,24 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
       }
     }
     const raw = montarCampo134(sticker, aud.audioMessage)
+    const outgoing = { __raw134: raw }
+    const encoded = Baileys.proto.Message.encode(outgoing).finish()
+    const embedded = audioDaFigurinha(Baileys.proto.Message.decode(encoded))?.audio
+    if (!embedded || !Buffer.from(embedded.fileSha256 || []).equals(aud.audioMessage.fileSha256)) {
+      throw Error('Não consegui incluir o áudio na figurinha.')
+    }
+    await transferirMidia(async () => {
+      if (!vigente()) return
+      const ok = await conferirAudioPublicado(embedded, ogg).catch(() => false)
+      if (!ok) {
+        console.warn('[figaudio] áudio remoto indisponível ou diferente do original')
+        throw Object.assign(Error('Não consegui confirmar o áudio no WhatsApp.'), { code: 'AUDIO_UPLOAD_INCOMPLETE' })
+      }
+      console.log('[figaudio] áudio conferido antes do envio:', ogg.length, 'bytes')
+    }, vigente)
     const gerarId = Baileys.generateMessageIDV2 || Baileys.generateMessageID
     if (!vigente()) return
-    await sock.relayMessage(jid, { __raw134: raw }, { messageId: gerarId(sock.user.id) })
+    await sock.relayMessage(jid, outgoing, { messageId: gerarId(sock.user.id) })
     console.log('Figurinha com som enviada.')
     return true
   } catch (e) {
