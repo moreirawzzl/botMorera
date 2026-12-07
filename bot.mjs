@@ -66,8 +66,8 @@ const registro = fs.existsSync(arquivo)
   ? JSON.parse(fs.readFileSync(arquivo, 'utf8'))
   : { desde: Math.floor(Date.now() / 1000), pedidos: {} }
 const donoPrincipal=donoJid
-let ativo,papel
-const panelSend=m=>{if(process.connected)process.send(m,()=>{});};
+let ativo,papel,panelSession=null,panelOpenedAt=0,panelVerified=false;
+const panelSend=m=>{if(process.connected)process.send({...m,session:panelSession},()=>{});};
 let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
 try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved)){panelPolicies=new Map(saved.map(g=>[g.jid,g]));applyGroupPolicies(saved);}}catch{}
 const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(p.clientUntil&&p.clientUntil<=Date.now())||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
@@ -76,17 +76,17 @@ const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,
 setInterval(panelStatus,15000).unref();
 const inventoryGate=createInventoryGate();
 const panelEnabled=Boolean(process.connected&&process.env.BOT_PANEL_URL&&/^[a-f0-9]{64}$/i.test(process.env.BOT_BRIDGE_SECRET||''));
-const reportInventory=(sock,groups)=>{if(ativo===sock)panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});};
+const reportInventory=(sock,groups)=>{if(ativo===sock){panelVerified=true;panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}};
 const reportPresence=(sock,jid,present,name='')=>{if(ativo===sock&&/^\d+(?:-\d+)?@g\.us$/.test(jid||''))panelSend({type:'panel-presence',jid,present,name});};
 const manualInventory=async sock=>{const groups=await inventoryGate.fetch(sock,{manual:true});reportInventory(sock,groups);return groups;};
-const panelInventory=async sock=>{try{reportInventory(sock,await inventoryGate.fetch(sock));}catch{/* gate logs real errors once and suppresses cooldown attempts */}};
+const panelInventory=async sock=>{if(ativo!==sock||Date.now()-panelOpenedAt<20000)return;try{reportInventory(sock,await inventoryGate.fetch(sock,{manual:!panelVerified}));}catch{/* gate logs real errors once and suppresses cooldown attempts */}};
 setInterval(()=>{if(panelEnabled&&ativo)void panelInventory(ativo);},30000).unref();
 const panelHeavy=cmd=>/^(figaudio|fig|sticker|figfrase|play|mp4|tomp3|removerfundo|ocr|pdf|zip|togif|toimg|transcrever|traduziraudio|resumiraudio)$/.test(cmd);
 const panelNotice=new Map();
 const leaveBusy=new Set(),leaveDone=new Map();
 process.on('message',async m=>{
- if(m?.type!=='panel-leave'||!/^\d+(?:-\d+)?@g\.us$/.test(m.jid||'')||! /^[a-f0-9-]{36}$/i.test(m.id||''))return;
- const report=(status,detail)=>panelSend({type:'panel-leave-result',id:m.id,jid:m.jid,status,detail});
+ if(m?.type!=='panel-leave'||m.session!==panelSession||!/^\d+(?:-\d+)?@g\.us$/.test(m.jid||'')||! /^[a-f0-9-]{36}$/i.test(m.id||''))return;
+ const jobSession=panelSession;const report=(status,detail)=>{if(panelSession===jobSession)panelSend({type:'panel-leave-result',id:m.id,jid:m.jid,status,detail});};
  if(leaveDone.has(m.id)){const v=leaveDone.get(m.id);return report(v.status,v.detail);}
  if(leaveBusy.has(m.id))return;
  if(!ativo){return report('retry','WhatsApp desconectado');}
@@ -388,7 +388,7 @@ async function iniciar() {
         }
         const video = pedido.video && Baileys.proto.WebMessageInfo.decode(Buffer.from(pedido.video, 'base64'))
         const panelStarted=Date.now();
-        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao, pedido.link, pedido.start ?? 0, { end: pedido.end }).finally(()=>{if(pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
+        const enviada = await processarVideo(sock, video, pedido.jid, vigente, solicitacao, pedido.link, pedido.start ?? 0, { end: pedido.end }).finally(()=>{if(ativo===sock&&pedido.jid?.endsWith('@g.us'))panelSend({type:'panel-duration',jid:pedido.jid,ms:Date.now()-panelStarted});})
         if (!vigente()) return
         if (enviada && pedido.offline) {
           delete pedido.video
@@ -428,7 +428,8 @@ async function iniciar() {
       const cloudRole=id===donoPrincipal?'moreira':'andrade'
       papel=cloudRole;
       if(cloudAuthEnabled&&cloudRole!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
-      panelConnection='online';panelStatus();
+      panelSession=randomUUID();panelOpenedAt=Date.now();panelVerified=false;panelConnection='online';panelStatus();
+      if(panelEnabled){const t=setTimeout(()=>void panelInventory(sock),20000);t.unref();}
       console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
       void ia.prepareModel().catch(()=>console.warn('[IA] Não foi possível preparar o modelo local.'));
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
@@ -440,7 +441,7 @@ async function iniciar() {
       if(closed)return
       closed=true
       if(openedAt&&Date.now()-openedAt>=10*60*1000)reconnectFailures=0
-      if (ativo === sock){ativo=undefined;panelConnection='offline';panelStatus();}
+      if (ativo === sock){ativo=undefined;panelSession=null;panelVerified=false;panelConnection='offline';panelStatus();}
       const code = lastDisconnect?.error?.output?.statusCode
       console.log('Conexao encerrada. Codigo:', code ?? 'desconhecido')
       if (code === DisconnectReason.connectionReplaced) {
@@ -568,7 +569,7 @@ async function iniciar() {
         const start=Date.now();let failed=false;
         try{await comandoBase(sock,{...m,message:conteudo},prefixo(jid)+'ia '+comando,limparPedidos,false,true);}
         catch(e){failed=true;console.error('IA:',e.message);}
-        finally{void finishReaction(failed);recordOperation('ia',Date.now()-start,failed);panelSend({type:'panel-command',jid,ms:Date.now()-start,heavy:false});}
+        finally{void finishReaction(failed);recordOperation('ia',Date.now()-start,failed);if(ativo===sock)panelSend({type:'panel-command',jid,ms:Date.now()-start,heavy:false});}
         continue;
       }
       if (!comando) continue
@@ -599,7 +600,7 @@ async function iniciar() {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
           const finishReaction=commandName ? reactCommand(m,commandName) : null
-          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos,false,named?.command==='ia'?'addressed':false);debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{void finishReaction?.(failed);recordOperation(commandName,Date.now()-started,failed);if(emGrupo)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
+          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos,false,named?.command==='ia'?'addressed':false);debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{void finishReaction?.(failed);recordOperation(commandName,Date.now()-started,failed);if(emGrupo&&ativo===sock&&aoVivo&&!historico)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }
@@ -609,7 +610,7 @@ async function iniciar() {
       if (Object.hasOwn(registro.pedidos, chave)) continue
       if(emGrupo){const access=await memberCheck(sock,m,'figaudio');if(!access.allowed){if(aoVivo&&!access.duplicate)await responderTexto(sock,jid,access.reason,m).catch(()=>{});continue;}}
       console.log('Comando '+prefix+'figaudio recebido.')
-      if(emGrupo&&aoVivo)panelSend({type:'panel-command',jid,ms:0,heavy:true});
+      if(emGrupo&&aoVivo&&ativo===sock)panelSend({type:'panel-command',jid,ms:0,heavy:true});
 
       let video = m
       if (!conteudo.videoMessage) {
@@ -668,7 +669,10 @@ async function iniciar() {
   sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.log(e.message)) })
   sock.ev.on('call', calls=>{if(ativo===sock)void handleCalls(sock,calls,()=>ativo===sock).catch(()=>console.warn('Chamadas: falha ao processar evento.'))})
   sock.ev.on('groups.update', updates=>{for(const group of updates||[])if(group.id)moderacao.invalidate(group.id)})
-  sock.ev.on('groups.upsert', groups=>{for(const g of groups||[])if(g?.id)reportPresence(sock,g.id,true,g.subject||'')})
+  sock.ev.on('groups.upsert', groups=>{
+    const own=[sock.user?.id,sock.user?.lid].filter(Boolean).map(Baileys.jidNormalizedUser);
+    for(const g of groups||[])if(g?.id&&Array.isArray(g.participants)&&g.participants.some(p=>[p?.id,p?.jid,p?.lid,p?.phoneNumber].filter(Boolean).map(Baileys.jidNormalizedUser).some(id=>own.includes(id))))reportPresence(sock,g.id,true,g.subject||'')
+  })
   const requestExitFeedback=createExitFeedback({
     file:path.join(pastaAuth,'feedback-saidas.json'),prefix:prefixo,
     allowed:async (socket,key)=>ativo===socket && await podeUsar(socket,key) && !await isRemoteBlocked(socket,key,donosJid)

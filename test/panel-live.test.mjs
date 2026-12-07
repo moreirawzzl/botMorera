@@ -12,22 +12,31 @@ test('bridge sends real membership deltas and policy revision without fetching w
  try{
   await copyFile(new URL('../panel-agent.mjs',import.meta.url),join(dir,'panel-agent.mjs'));
   process.env.BOT_PANEL_URL='https://example.test';process.env.BOT_BRIDGE_SECRET='a'.repeat(64);
-  const payloads=[];
+  const payloads=[],session='12345678-1234-4567-8910-abcdef123456';
   globalThis.fetch=async(url,options)=>{assert.equal(url.href,'https://example.test/api/bridge/poll');payloads.push(JSON.parse(options.body));return {ok:true,json:async()=>({control:{running:true,revision:0},blocked:[],policies:[],leaveJobs:[]})}};
   const panel=await import(pathToFileURL(join(dir,'panel-agent.mjs')));
-  panel.receive({type:'panel-inventory',groups:[{jid:'123@g.us',name:'Grupo'},{jid:'456@g.us',name:'Saiu'}]});
-  panel.receive({type:'panel-presence',jid:'456@g.us',present:false});
-  panel.receive({type:'panel-policy-applied',revisions:[{jid:'123@g.us',revision:9}]});
+  panel.receive({type:'panel-status',instance:'andrade',connection:'online',session});
+  panel.receive({type:'panel-inventory',session,groups:[{jid:'123@g.us',name:'Grupo'},{jid:'456@g.us',name:'Saiu'}]});
+  panel.receive({type:'panel-presence',session,jid:'456@g.us',present:false});
+  panel.receive({type:'panel-policy-applied',session,revisions:[{jid:'123@g.us',revision:9}]});
   stop=panel.startPanel({getChild:()=>({connected:true,send(){}}),apply(){}});
   await sleep(100);
   assert.deepEqual(payloads[0].membership,['123@g.us']);
   assert.equal(payloads[0].membershipUpdates[0].present,false);
   assert.deepEqual(payloads[0].policyAcks,[{jid:'123@g.us',revision:9}]);
-  panel.receive({type:'panel-presence',jid:'789@g.us',present:true,name:'Novo'});
+  panel.receive({type:'panel-presence',session,jid:'789@g.us',present:true,name:'Novo'});
   await sleep(2100);
-  assert.equal(payloads[1].inventory,false);
+  assert.equal(payloads[1].inventory,true);assert.deepEqual(payloads[1].membership,['123@g.us','789@g.us']);
   assert.deepEqual(payloads[1].membershipUpdates,[{jid:'789@g.us',present:true,name:'Novo'}]);
   assert.deepEqual(payloads[1].policyAcks,[]);
+  const session2='22345678-1234-4567-8910-abcdef123456';
+  panel.receive({type:'panel-status',instance:'moreira',connection:'online',session:session2});
+  panel.receive({type:'panel-inventory',session,groups:[{jid:'999@g.us',name:'Old socket'}]});
+  await sleep(2100);
+  assert.equal(payloads[2].session,session2);assert.equal(payloads[2].inventory,false);assert.deepEqual(payloads[2].groups,[]);
+  panel.receive({type:'panel-inventory',session:session2,groups:[{jid:'321@g.us',name:'New current group'}]});
+  await sleep(2100);
+  assert.deepEqual(payloads[3].membership,['321@g.us']);assert.deepEqual(payloads[3].groups.map(g=>g.jid),['321@g.us']);
  }finally{
   stop?.();globalThis.fetch=originalFetch;
   if(oldUrl===undefined)delete process.env.BOT_PANEL_URL;else process.env.BOT_PANEL_URL=oldUrl;

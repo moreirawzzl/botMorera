@@ -34,7 +34,7 @@ function launch(){
  const current=child
  workerState('connecting');sendPolicy(current)
  current.on('message',async m=>{
-  if(m?.type?.startsWith('panel-')){panelReceive(m);return;}
+  if(m?.type?.startsWith('panel-')){if(child===current)panelReceive(m);return;}
   if(m?.type!=='bot-update'||typeof m.id!=='string')return
   const reply=data=>{if(current.connected)current.send({type:'bot-update-result',id:m.id,...data},()=>{})}
   if(busy)return reply({error:'Já existe uma atualização em andamento.'})
