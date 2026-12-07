@@ -145,7 +145,7 @@ async function executar(ctx, acao, destino = arquivo) {
     if(aura.ranking(from,players).some(p=>p.score<amount))return reply('Os dois jogadores precisam ter pelo menos '+amount+' aura.')
     estado.jogos[from]={jogadores:players,casas:Array(9).fill(null),turno:0,aceito:false,aposta:{key:chave,amount}}
     salvar()
-    return enviar('⚔️ *JOGO DA VELHA VALENDO AURA*\n\n'+nomes(players[0])+' desafiou '+nomes(players[1])+'!\nAposta: '+amount+' aura de cada jogador.\nPrêmio total: '+(amount*2)+' aura.\n\n'+nomes(players[1])+', use '+prefix+'velha aceitar ou '+prefix+'velha cancelar.',players)
+    return enviar('⚔️ *JOGO DA VELHA VALENDO AURA*\n\n'+nomes(players[0])+' desafiou '+nomes(players[1])+'!\nAposta: '+amount.toLocaleString('pt-BR')+' aura de cada jogador.\nPrêmio total: '+(amount*2).toLocaleString('pt-BR')+' aura.\n\n'+nomes(players[1])+', use '+prefix+'velha aceitar ou '+prefix+'velha cancelar.',players)
   }
   if (alvo) {
     if (!ctx.isGroup) return reply('Faça o desafio em um grupo.')
@@ -193,7 +193,7 @@ async function executar(ctx, acao, destino = arquivo) {
     }
     for (const id of jogadores) estado.pontos[id] = (estado.pontos[id] || 0)+(venceu ? (id===sender ? 3 : 0) : 1)
     resultado = venceu ? nomes(sender)+' venceu! +3 pontos.' : 'Empate! +1 ponto para cada.'
-    if(jogo.aposta)resultado+='\n'+(venceu?'💰 Prêmio: '+(jogo.aposta.amount*2)+' aura (lucro de '+jogo.aposta.amount+').':'💰 Apostas devolvidas integralmente.')
+    if(jogo.aposta)resultado+='\n'+(venceu?'💰 Prêmio: '+(jogo.aposta.amount*2).toLocaleString('pt-BR')+' aura (lucro de '+jogo.aposta.amount.toLocaleString('pt-BR')+').':'💰 Apostas devolvidas integralmente.')
     delete estado.jogos[from]
   } else {
     jogo.turno = 1-jogo.turno
