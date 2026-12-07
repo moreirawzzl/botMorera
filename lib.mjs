@@ -24,11 +24,15 @@ function campo(numero, buf) {
   return Buffer.concat([varint((numero << 3) | 2), varint(buf.length), buf])
 }
 
+function campoVarint(numero, valor) {
+  return Buffer.concat([varint((numero << 3) | 0), varint(valor)])
+}
+
 // Monta o conteudo do campo 134: 134 -> 1 -> 26 (sticker) -> 26 (audio)
 export function montarCampo134(stickerMsg, audioMsg) {
   const audioBytes = Buffer.from(proto.Message.AudioMessage.encode(audioMsg).finish())
   const stickerBytes = Buffer.from(proto.Message.StickerMessage.encode(stickerMsg).finish())
-  const stickerComAudio = Buffer.concat([stickerBytes, campo(26, audioBytes)])
+  const stickerComAudio = Buffer.concat([stickerBytes, campoVarint(24, 0), campo(26, audioBytes)])
   const mensagem = campo(26, stickerComAudio) // Message { stickerMessage }
   return campo(1, mensagem) // FutureProofMessage { message }
 }
@@ -100,9 +104,15 @@ export function aplicarPatchEncode() {
   captureSound()
   const original = proto.Message.encode
   proto.Message.encode = function (m, w) {
-    const wr = original.call(this, m, w)
-    if (m && m.__raw134) wr.uint32(1074).bytes(m.__raw134)
-    return wr
+    if (m && m.__raw134) {
+      const clean = { ...m }
+      delete clean.__raw134
+      delete clean.stickerMessage
+      const wr = original.call(this, clean, w)
+      wr.uint32(1074).bytes(m.__raw134)
+      return wr
+    }
+    return original.call(this, m, w)
   }
 }
 
