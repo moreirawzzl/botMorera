@@ -142,7 +142,7 @@ async function executar(ctx, acao, destino = arquivo) {
   if (aposta) {
     if(jogo)return reply('Já existe uma partida ou convite aqui. Use '+prefix+'velha para consultar.')
     const {ids:players,amount}=apostaDados
-    if(aura.ranking(from,players).some(p=>p.score<amount))return reply('Os dois jogadores precisam ter pelo menos '+amount+' aura.')
+    if(aura.ranking(from,players).some(p=>p.score<amount))return reply('Os dois jogadores precisam ter pelo menos '+amount.toLocaleString('pt-BR')+' aura.')
     estado.jogos[from]={jogadores:players,casas:Array(9).fill(null),turno:0,aceito:false,aposta:{key:chave,amount}}
     salvar()
     return enviar('⚔️ *JOGO DA VELHA VALENDO AURA*\n\n'+nomes(players[0])+' desafiou '+nomes(players[1])+'!\nAposta: '+amount.toLocaleString('pt-BR')+' aura de cada jogador.\nPrêmio total: '+(amount*2).toLocaleString('pt-BR')+' aura.\n\n'+nomes(players[1])+', use '+prefix+'velha aceitar ou '+prefix+'velha cancelar.',players)
