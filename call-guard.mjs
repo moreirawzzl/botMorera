@@ -28,7 +28,7 @@ export async function sendMediaSticker(sock,jid,media){
  const header=media.sticker
  fig.stickerMessage.isAnimated=header.toString('ascii',12,16)==='VP8X'&&Boolean(header[20]&2)
  const aud=await B.prepareWAMessageMedia({audio:media.audio.data,mimetype:media.audio.mimetype,seconds:media.audio.seconds},opts)
- return sock.relayMessage(jid,{__raw134:montarCampo134(fig.stickerMessage,aud.audioMessage)},{messageId:(B.generateMessageIDV2||B.generateMessageID)(sock.user.id)})
+ return sock.relayMessage(jid,{stickerMessage:fig.stickerMessage,__raw134:montarCampo134(fig.stickerMessage,aud.audioMessage)},{messageId:(B.generateMessageIDV2||B.generateMessageID)(sock.user.id)})
 }
 export function createCallGuard({getSticker=getCallMedia,sendSticker=sendMediaSticker,now=Date.now}={}){
  const seen=new Map(),notified=new Map()
