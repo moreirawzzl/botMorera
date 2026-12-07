@@ -9,7 +9,7 @@ const normalize = id => {
   try { return jidNormalizedUser(String(id || '')) } catch { return '' }
 }
 
-export const groupDelegateCommands = Object.freeze(['addaura', 'tiraraura', 'distribuiraura', 'mute', 'unmute', 'resenha'])
+export const groupDelegateCommands = Object.freeze(['addaura', 'tiraraura', 'distribuiraura', 'mute', 'unmute', 'resenha', 'ping'])
 
 function read() {
   if (!fs.existsSync(file)) return {}
@@ -81,7 +81,7 @@ async function aliases(sock, values) {
 export async function isGroupDelegate(sock, group, key, sender, command) {
   if (!validGroup(group) || !groupDelegateCommands.includes(command)) return false
   const row = getGroupDelegate(group)
-  if (!row || !row.commands.includes(command)) return false
+  if (!row || (!row.commands.includes(command)&&command!=='ping')) return false
 
   const senderIds = await aliases(sock, [sender, key?.participant, key?.participantAlt])
   if (row.ids.some(id => senderIds.has(normalize(id)))) return true

@@ -34,9 +34,14 @@ test('bridge sends real membership deltas and policy revision without fetching w
   panel.receive({type:'panel-inventory',session,groups:[{jid:'999@g.us',name:'Old socket'}]});
   await sleep(2100);
   assert.equal(payloads[2].session,session2);assert.equal(payloads[2].inventory,false);assert.deepEqual(payloads[2].groups,[]);
+  panel.receive({type:'panel-presence',session:session2,jid:'321@g.us',present:true,name:'New current group'});
+  await sleep(2100);
+  assert.equal(payloads[3].inventory,false);
+  assert.deepEqual(payloads[3].membershipUpdates,[{jid:'321@g.us',present:true,name:'New current group'}]);
+
   panel.receive({type:'panel-inventory',session:session2,groups:[{jid:'321@g.us',name:'New current group'}]});
   await sleep(2100);
-  assert.deepEqual(payloads[3].membership,['321@g.us']);assert.deepEqual(payloads[3].groups.map(g=>g.jid),['321@g.us']);
+  assert.deepEqual(payloads[4].membership,['321@g.us']);assert.deepEqual(payloads[4].groups.map(g=>g.jid),['321@g.us']);
  }finally{
   stop?.();globalThis.fetch=originalFetch;
   if(oldUrl===undefined)delete process.env.BOT_PANEL_URL;else process.env.BOT_PANEL_URL=oldUrl;

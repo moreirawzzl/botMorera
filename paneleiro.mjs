@@ -173,9 +173,10 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if (plugin.name === 'figaudio') return
   const sender = await remetente(sock, info.key)
   const canonical=plugin.isAlias?(manager.ObterTodosComandos().find(c=>!c.isAlias&&c.aliases?.includes(resolved))?.name||resolved):plugin.name;
+  const ownerOnly=plugin.category==='dono'||canonical==='ping';
   const isFullOwner = (await Promise.all(donosJid.map(id=>temPermissaoIntegral(sender,id,sock,info.key)))).some(Boolean);
   let isDono = isFullOwner || await temPermissaoDono(sender, donosJid, sock, info.key)
-  if (!isDono && plugin.category === 'dono' && from.endsWith('@g.us')) {
+  if (!isDono && ownerOnly && from.endsWith('@g.us')) {
     const normalizeOwnerId = value => {
       const raw = String(value || '')
       if (raw.includes('@')) return jidNormalizedUser(raw)
@@ -197,12 +198,12 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
     if (!isDono && process.env.BOT_DEBUG_MESSAGES === '1') console.log('[Recepção] dono não reconhecido; remetente identificado como', sender.endsWith('@lid') ? 'LID' : 'JID telefônico', '| participante encontrado no grupo:', matchedGroupMember)
   }
   let isGroupDelegate = false
-  if (!isDono && plugin.category === 'dono') {
+  if (!isDono && ownerOnly) {
     try { isGroupDelegate = await hasGroupDelegate(sock, from, info.key, sender, canonical) }
     catch (error) { console.error('Delegação por grupo:', error.message) }
   }
   if (!isDono && !(await podeUsar(sock,info.key))) {if(process.env.BOT_DEBUG_MESSAGES==='1')console.log('[Recepção] acesso negado: bot desligado ou usuário bloqueado');return;}
-  if (plugin.category === 'dono' && !isDono && !isGroupDelegate) return reply('Comando exclusivo do dono do bot paneleiro.')
+  if (ownerOnly && !isDono && !isGroupDelegate) return reply('Comando exclusivo do dono do bot paneleiro.')
   if (plugin.category === 'premium' && !isDono && !manager.isPremium(sender, donoJid)) return reply('Comando premium.')
   const brand=groupBrand(from);
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
@@ -235,7 +236,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   }
   const ctx = { columbina:sock, from, info, prefix, reply, sender, groupMembers, isGroup, isDono, isAdm, isBotAdm,
     botNumber:jidNormalizedUser(sock.user.id), donoJid, donosJid, args, q:args.join(' '), commandManager:manager, menu, brand, disabledCommands:disabled,
-    reagir:text => sendCommandReaction(sock,info.key,text), isGroupDelegate }
+    reagir:text => sendCommandReaction(sock,info.key,text), isGroupDelegate, canPing:isDono||(canonical==='menu'&&await hasGroupDelegate(sock,from,info.key,sender,'ping').catch(()=>false)) }
   if (canonical === 'ia') {
     const adminOnly = new Set(Object.entries(custom.permissions || {}).filter(([,role]) => role === 'admins').map(([name]) => canonicalName(name)));
     ctx.iaCommands = manager.ObterTodosComandos().filter(cmd =>

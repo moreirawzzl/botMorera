@@ -76,8 +76,9 @@ const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,
 setInterval(panelStatus,15000).unref();
 const inventoryGate=createInventoryGate();
 const panelEnabled=Boolean(process.connected&&process.env.BOT_PANEL_URL&&/^[a-f0-9]{64}$/i.test(process.env.BOT_BRIDGE_SECRET||''));
-const reportInventory=(sock,groups)=>{if(ativo===sock){panelVerified=true;panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}};
-const reportPresence=(sock,jid,present,name='')=>{if(ativo===sock&&/^\d+(?:-\d+)?@g\.us$/.test(jid||''))panelSend({type:'panel-presence',jid,present,name});};
+const observedPresence=new Map();
+const reportInventory=(sock,groups)=>{if(ativo===sock){observedPresence.clear();for(const [jid,g] of Object.entries(groups))observedPresence.set(jid,{present:true,name:g.subject||''});panelVerified=true;panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});}};
+const reportPresence=(sock,jid,present,name='')=>{if(ativo===sock&&/^\d+(?:-\d+)?@g\.us$/.test(jid||'')){const old=observedPresence.get(jid);if(old?.present===present&&(!name||old.name===name))return;observedPresence.set(jid,{present,name:name||old?.name||''});panelSend({type:'panel-presence',jid,present,name});}};
 const manualInventory=async sock=>{const groups=await inventoryGate.fetch(sock,{manual:true});reportInventory(sock,groups);return groups;};
 const panelInventory=async sock=>{if(ativo!==sock||Date.now()-panelOpenedAt<20000)return;try{reportInventory(sock,await inventoryGate.fetch(sock,{manual:!panelVerified}));}catch{/* gate logs real errors once and suppresses cooldown attempts */}};
 setInterval(()=>{if(panelEnabled&&ativo)void panelInventory(ativo);},30000).unref();
@@ -428,7 +429,7 @@ async function iniciar() {
       const cloudRole=id===donoPrincipal?'moreira':'andrade'
       papel=cloudRole;
       if(cloudAuthEnabled&&cloudRole!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
-      panelSession=randomUUID();panelOpenedAt=Date.now();panelVerified=false;panelConnection='online';panelStatus();
+      observedPresence.clear();panelSession=randomUUID();panelOpenedAt=Date.now();panelVerified=false;panelConnection='online';panelStatus();
       if(panelEnabled){const t=setTimeout(()=>void panelInventory(sock),20000);t.unref();}
       console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
       void ia.prepareModel().catch(()=>console.warn('[IA] Não foi possível preparar o modelo local.'));
@@ -491,6 +492,8 @@ async function iniciar() {
       const jid = m.key.remoteJid
       if(ativo!==sock){debugMessage('ignorado: socket não ativo');continue;}
       if(aoVivo&&!historico)try{sock.paneleiroQuotedMedia.remember(m)}catch{}
+      // A freshly delivered, non-history message proves this socket is in that group.
+      if(panelEnabled&&aoVivo&&!historico&&eventType==='notify'&&!m.key.fromMe&&timestampRecente&&jid?.endsWith('@g.us'))reportPresence(sock,jid,true);
       if(!jid?.endsWith('@g.us')){
         const direct=jid?.endsWith('@s.whatsapp.net')||jid?.endsWith('@lid');
         const incoming=conteudo&&(typeof texto==='string'||['imageMessage','videoMessage','audioMessage','stickerMessage','documentMessage','contactMessage','locationMessage'].some(k=>conteudo[k]));
