@@ -77,6 +77,7 @@ setInterval(panelStatus,15000).unref();
 const inventoryGate=createInventoryGate();
 const panelEnabled=Boolean(process.connected&&process.env.BOT_PANEL_URL&&/^[a-f0-9]{64}$/i.test(process.env.BOT_BRIDGE_SECRET||''));
 const reportInventory=(sock,groups)=>{if(ativo===sock)panelSend({type:'panel-inventory',groups:Object.entries(groups).map(([jid,g])=>({jid,name:g.subject||''}))});};
+const reportPresence=(sock,jid,present,name='')=>{if(ativo===sock&&/^\d+(?:-\d+)?@g\.us$/.test(jid||''))panelSend({type:'panel-presence',jid,present,name});};
 const manualInventory=async sock=>{const groups=await inventoryGate.fetch(sock,{manual:true});reportInventory(sock,groups);return groups;};
 const panelInventory=async sock=>{try{reportInventory(sock,await inventoryGate.fetch(sock));}catch{/* gate logs real errors once and suppresses cooldown attempts */}};
 setInterval(()=>{if(panelEnabled&&ativo)void panelInventory(ativo);},30000).unref();
@@ -94,9 +95,8 @@ process.on('message',async m=>{
  try{
    // Não condicionar a saída ao inventário, que pode estar incompleto ou desatualizado.
    await sock.groupLeave(m.jid);
-   const groups=await manualInventory(sock);
-   if(!Object.hasOwn(groups,m.jid)){status='success';detail='Saída confirmada pelo WhatsApp';}
-   else detail='WhatsApp ainda lista o grupo após a solicitação';
+   // groupLeave resolved with WhatsApp acknowledgement. Inventory cooldown must not turn success into failure.
+   reportPresence(sock,m.jid,false);status='success';detail='Saída confirmada pelo WhatsApp';
  }catch(e){
    const code=e?.output?.statusCode||e?.data?.statusCode||e?.code;
    detail='Falha do WhatsApp'+(code?' ('+String(code).slice(0,30)+')':'')+': '+String(e?.message||'erro desconhecido').slice(0,130);
@@ -668,11 +668,12 @@ async function iniciar() {
   sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.log(e.message)) })
   sock.ev.on('call', calls=>{if(ativo===sock)void handleCalls(sock,calls,()=>ativo===sock).catch(()=>console.warn('Chamadas: falha ao processar evento.'))})
   sock.ev.on('groups.update', updates=>{for(const group of updates||[])if(group.id)moderacao.invalidate(group.id)})
+  sock.ev.on('groups.upsert', groups=>{for(const g of groups||[])if(g?.id)reportPresence(sock,g.id,true,g.subject||'')})
   const requestExitFeedback=createExitFeedback({
     file:path.join(pastaAuth,'feedback-saidas.json'),prefix:prefixo,
     allowed:async (socket,key)=>ativo===socket && await podeUsar(socket,key) && !await isRemoteBlocked(socket,key,donosJid)
   })
-  sock.ev.on('group-participants.update', evento => {moderacao.invalidate(evento.id);if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void requestExitFeedback(sock,evento).catch(e=>console.error('Feedback de saída:',e.message));void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
+  sock.ev.on('group-participants.update', evento => {moderacao.invalidate(evento.id);if(ativo===sock&&['add','remove'].includes(evento.action)){const own=[sock.user?.id,sock.user?.lid].filter(Boolean).map(Baileys.jidNormalizedUser);const ids=(evento.participants||[]).flatMap(p=>typeof p==='string'?[p]:[p?.id,p?.jid,p?.phoneNumber,p?.lid]).filter(Boolean).map(Baileys.jidNormalizedUser);if(ids.some(id=>own.includes(id)))reportPresence(sock,evento.id,evento.action==='add');}if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void requestExitFeedback(sock,evento).catch(e=>console.error('Feedback de saída:',e.message));void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
 }
 
 if (!ffmpegDisponivel) {
