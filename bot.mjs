@@ -693,7 +693,7 @@ async function iniciar() {
     allowed:async (socket,key)=>ativo===socket && await podeUsar(socket,key) && !await isRemoteBlocked(socket,key,donosJid)
   })
   const handleParticipants=createGroupParticipantsHandler({
-    moderation:moderacao,isActive:socket=>ativo===socket,responds,panelDenied,
+    moderation:moderacao,isActive:socket=>ativo===socket,responds:responde,panelDenied,
     getOwnIds:socket=>[socket.user?.id,socket.user?.lid],normalizeJid:Baileys.jidNormalizedUser,
     reportPresence,requestExitFeedback,boasVindas,
     log:(label,error)=>console.error(label,error?.message)

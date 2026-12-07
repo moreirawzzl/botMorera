@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import {createGroupParticipantsHandler} from '../group-membership-events.mjs'
 
 function fixture(overrides={}){
@@ -31,4 +32,9 @@ test('inactive or panel-blocked groups do not run welcome or exit feedback',()=>
  const blocked=fixture({panelDenied:()=>true})
  blocked.handler(blocked.socket,{id:'group@g.us',action:'add',participants:[]})
  assert.deepEqual(blocked.calls,[['invalidate','group@g.us']])
+})
+
+test('bot wires the handler to the existing group-response predicate',()=>{
+ const source=fs.readFileSync(new URL('../bot.mjs',import.meta.url),'utf8')
+ assert.match(source,/createGroupParticipantsHandler\(\{[\s\S]*?responds\s*:\s*responde\b/)
 })
