@@ -2,6 +2,7 @@ import {publicPrivateCommand,createExitFeedback} from './private-feedback.mjs'
 import {GROUP_URL} from './sticker-brand.mjs'
 import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
 import {isStickerLinkCommand} from './sticker-link-policy.mjs'
+import {reserveAudio} from './figaudio-limit.mjs'
 import {parseFigAudioArgs,clipDuration} from './figaudio-cut.mjs'
 import {namedRequest} from './message-ingress.mjs'
 import {startCommandReaction} from './command-reactions.mjs'
@@ -127,7 +128,7 @@ function salvar(dados = registro) {
 function limparPedidos() {
   const quantidade = Object.keys(registro.pedidos).length
   const desde = Math.floor(Date.now() / 1000)
-  const novo = { desde, limpoEm: desde, pedidos: {} }
+  const novo = { audioLimits: registro.audioLimits, desde, limpoEm: desde, pedidos: {} }
   salvar(novo)
   Object.assign(registro, novo)
   return quantidade
@@ -637,6 +638,16 @@ async function iniciar() {
         salvar()
         const finishReaction = reactCommand(m,'figaudio')
         try { await responderTexto(sock,jid,'Use '+prefix+'figaudio <link> 18 | 20 ou responda a um vídeo com '+prefix+'figaudio 18 | 20. O fim deve ser maior que o início. Máximo de 10 segundos.',m) } finally { void finishReaction(true) }
+        continue
+      }
+      const identities = await idsFor(sock,m.key)
+      if (Object.hasOwn(registro.pedidos,chave)) continue
+      const limit = reserveAudio(registro,identities)
+      if (!limit.allowed) {
+        if (limit.seconds) {
+          salvar()
+          await responderTexto(sock,jid,'⏳ Aguarde '+limit.seconds+'s para fazer outra figurinha com áudio. Limite de 1 a cada 2 minutos por pessoa.',m)
+        }
         continue
       }
       registro.pedidos[chave] = {
