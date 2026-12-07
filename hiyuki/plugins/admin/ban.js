@@ -16,6 +16,7 @@ module.exports={name:'ban',description:'Remove um membro do grupo',aliases:['kic
  try{
   const result=await c.columbina.groupParticipantsUpdate(c.from,[target.id],'remove')
   if(String(result?.[0]?.status)!=='200')return c.reply('Não consegui remover '+name+'. Verifique as permissões.')
-  return c.reply('✅ '+name+' foi removido do grupo.')
+  const notified=await require('../../arquivos/js/moderacao').notifyRemoval(c.columbina,c.from,target.id,'remoção solicitada por um administrador; o bot não recebeu a justificativa específica',c.prefix)
+  return c.reply('✅ '+name+' foi removido do grupo.'+(notified?' Enviei uma mensagem privada para explicar o motivo e receber feedback.':' Não consegui enviar a mensagem privada de acompanhamento.'))
  }catch{return c.reply('Não consegui remover '+name+'. Verifique as permissões.')}
 }}

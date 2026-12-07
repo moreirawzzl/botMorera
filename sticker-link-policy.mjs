@@ -39,3 +39,29 @@ export function isStickerLinkCommand(text,prefix){
  }
  return ['fig','sticker','s'].includes(cmd)&&args.length===1&&Boolean(publicVideo(args[0]))
 }
+
+function validSpotifyTrack(raw){
+ try{
+  const u=new URL(raw)
+  return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.hostname==='open.spotify.com'&&/^\/(?:intl-[a-z]{2}(?:-[A-Z]{2})?\/)?track\/[A-Za-z0-9]{22}\/?$/i.test(u.pathname)
+ }catch{return false}
+}
+
+// Only exempt commands whose documented input is a supported media URL.
+// This keeps ordinary links (and unknown commands used to disguise them) under antilink.
+export function isLinkCommandAllowed(text,prefix){
+ const input=String(text||'').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/gu,'').trim()
+ if(!prefix||!input.startsWith(prefix))return false
+ if(isStickerLinkCommand(input,prefix))return true
+ const [name,...args]=input.slice(prefix.length).trim().split(/\s+/)
+ const cmd=String(name||'').toLowerCase()
+ if(cmd==='tt'&&args[0]?.toLowerCase()==='fig')args.shift()
+ if((cmd==='play'||cmd==='youtube')&&args[0]?.toLowerCase()==='direto')args.shift()
+ if(args.length!==1)return false
+ const videoUrl=(cmd==='play'||cmd==='youtube')?args[0].replace(/(?:\/|\.)(?:mp3|mp4|audio|video)$/i,''):args[0]
+ const video=publicVideo(videoUrl)
+ if((cmd==='tt')&&video?.platform==='TikTok')return true
+ if((cmd==='play'||cmd==='youtube')&&video?.platform==='YouTube')return true
+ if(cmd==='spotify'&&validSpotifyTrack(args[0]))return true
+ return false
+}

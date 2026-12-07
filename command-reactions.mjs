@@ -13,7 +13,7 @@ const groups=[
  ['📦','rastreio rastrear encomenda'],
  ['🔧','push reiniciar dependencias ping versao limpar limparmidias'],
  ['📋','menu ajuda comandos info perfil chamada chamadaadd chamadadel'],
- ['💬','ia feedback sugestao abracar beijar cutucar'],
+ ['💬','ia feedback sugestao atendimento suporte abracar beijar cutucar'],
  ['🔎','pesquisar wiki cep ddd fipe cotacao onibus traduZir traduzir dicionario noticias'],
  ['📥','tt tiktok instagram ig download']
 ]

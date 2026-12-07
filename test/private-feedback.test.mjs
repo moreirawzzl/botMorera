@@ -7,7 +7,7 @@ import {publicPrivateCommand,createExitFeedback} from '../private-feedback.mjs'
 import feedback from '../hiyuki/plugins/cmds-aleatorios/feedback.js'
 
 test('regular private users can send feedback and link an account, but cannot run owner commands',()=>{
- for(const cmd of ['feedback','sugerir','vincular','rastreio'])assert.equal(publicPrivateCommand(cmd),true)
+ for(const cmd of ['feedback','sugerir','vincular','rastreio','atendimento','suporte'])assert.equal(publicPrivateCommand(cmd),true)
  for(const cmd of ['reiniciar','ban','figaudio'])assert.equal(publicPrivateCommand(cmd),false)
 })
 test('only a voluntary official group exit triggers a private invitation, even across reconnects',async t=>{

@@ -270,7 +270,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   else await sharedDB.command(ctx,canonical,plugin)
 }
 
-export async function boasVindas(sock,event){return deliverWelcome(sock,event,welcomeStore,prefixo(event?.id||''));}
+export async function boasVindas(sock,event){return deliverWelcome(sock,event,welcomeStore,prefixo(event?.id||''),{brand:groupBrand(event?.id||'')});}
 
 
 

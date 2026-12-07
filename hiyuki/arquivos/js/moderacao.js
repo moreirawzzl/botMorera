@@ -24,8 +24,12 @@ function mentionsAll(m){
 }
 function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')console.error('Moderacao:',e.message);return {}}},write=next=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(next));fs.renameSync(file+'.tmp',file)},now=Date.now}={}){
  let settings=load()
- const flood=new Map(),seen=new Map(),violations=new Map(),adminAlerts=new Map(),warnings=new Map(),metadata=new Map(),removals=new Map()
+ if(!settings||typeof settings!=='object'||Array.isArray(settings))settings={}
+ const storedStrikes=settings._linkStrikes&&typeof settings._linkStrikes==='object'?settings._linkStrikes:{}
+ const linkStrikes=new Map(Object.entries(storedStrikes).filter(([,entry])=>entry&&Number.isInteger(entry.count)&&entry.count>0&&entry.count<=3&&Number.isFinite(entry.at)&&entry.at<=now()&&now()-entry.at<86_400_000))
+ const flood=new Map(),seen=new Map(),violations=new Map(),userQueues=new Map(),adminAlerts=new Map(),warnings=new Map(),metadata=new Map(),removals=new Map()
  function save(jid,s){const next={...settings,[jid]:s};write(next);settings=next}
+ function persistLinkStrikes(){try{const next={...settings,_linkStrikes:Object.fromEntries(linkStrikes)};write(next);settings=next}catch(error){console.warn('Moderação: não foi possível salvar as tentativas de link:',error.message)}}
  function effective(jid,brand){
   let local=settings[jid]||{},overrides={...(local.overrides||{})},changed=false
   const out={...local,customization:brand?.customization}
@@ -42,6 +46,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(changed)save(jid,{...local,overrides})
   return out
  }
+ function rules(jid,brand){const s=effective(jid,brand);return {antilink:Boolean(s.antilink),antiflood:Boolean(s.antiflood),antitodos:Boolean(s.antitodos)}}
  function configure(c,type){
   if(!c.isGroup||!c.isAdm)return c.reply('Somente administradores do grupo.')
   const action=(c.args?.[0]||'').toLowerCase(),current=effective(c.from,c.brand)
@@ -51,7 +56,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(typeof c.brand?.[type]==='boolean')overrides[type]={panel:c.brand[type],value}
   else delete overrides[type]
   save(c.from,{...local,[type]:value,overrides})
-  const status=value?(type==='modalert'?'ligado.':type==='antitodos'?'ligado. Mensagens com menção a todos serão apagadas; o bot precisa ser administrador.':'ligado. Infratores serão removidos do grupo; o bot precisa ser administrador.'):'desligado.'
+  const status=value?(type==='modalert'?'ligado.':type==='antitodos'?'ligado. Mensagens com menção a todos serão apagadas; o bot precisa ser administrador.':type==='antilink'?'ligado. Links fora dos comandos compatíveis serão apagados; a remoção ocorre na terceira infração, após dois avisos. A contagem zera depois de 24 horas sem novos links.':'ligado. A 7ª mensagem em até 8 segundos será apagada e o membro removido; o bot precisa ser administrador.'):'desligado.'
   return c.reply(type+' '+status)
  }
  function seed(jid,participants){
@@ -90,7 +95,7 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(next.length===list.length)return c.reply('Esse membro não está calado.')
   save(c.from,{...local,silenced:next});return c.reply('🔊 Membro liberado.')
  }
- async function inspect(sock,m,text,brand,protectedIds=[],stickerLinkAllowed=false){
+ async function inspect(sock,m,text,brand,protectedIds=[],linkCommandAllowed=false,onRemoved){
   const jid=m.key?.remoteJid
   if(!jid?.endsWith('@g.us')||m.key.fromMe||!m.key.id)return false
   const s=effective(jid,brand),silenced=Array.isArray(s.silenced)?s.silenced:[]
@@ -99,7 +104,9 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
   if(!author.length)return false
   const key=jid+'/'+m.key.id,t=now()
   if(seen.has(key))return seen.get(key)
-  const operation=(async()=>{
+  const queueKey=jid+'/'+(author.find(x=>x.endsWith('@s.whatsapp.net'))||author[0])
+  const previous=userQueues.get(queueKey)||Promise.resolve()
+  const operation=previous.catch(()=>{}).then(async()=>{
    let participants,member
    // Count floods locally; consult group metadata only when deletion may be required.
    const aliases=await resolveIds(sock,author)
@@ -109,14 +116,18 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
    const stable=identity.find(x=>x.endsWith('@s.whatsapp.net'))||identity[0]
    const fkey=jid+'/'+stable
    const muted=silenced.some(row=>intersects(row,identity)||intersects(row,author))
-   const link=s.antilink&&!stickerLinkAllowed&&hasLink(text)
+   const link=s.antilink&&!linkCommandAllowed&&hasLink(text)
    const mentionAll=s.antitodos&&mentionsAll(m)
    let a=(flood.get(fkey)||[]).filter(x=>t-x<8000)
    if(s.antiflood){a.push(t);flood.set(fkey,a.slice(-8));if(flood.size>4000)flood.delete(flood.keys().next().value)}
    const floodHit=s.antiflood&&a.length>=7
    if(!muted&&!link&&!floodHit&&!mentionAll)return false
+   const linkEntry=linkStrikes.get(fkey)
+   const previousLinkStrikes=linkEntry&&t-linkEntry.at<86_400_000?linkEntry.count:0
+   const nextLinkStrike=link?Math.min(previousLinkStrikes+1,3):0
+   const linkKick=link&&nextLinkStrike>=3
    // Expulsion is consequential: confirm current membership and privileges before acting.
-   const punish=Boolean(link||floodHit)
+   const punish=Boolean(linkKick||floodHit)
    participants=punish?await members(sock,jid,true):participants||await members(sock,jid)
    member=participants.find(p=>intersects(ids(p),aliases))
    const self=await resolveIds(sock,[sock.user?.id,sock.user?.lid,sock.user?.phoneNumber].map(norm).filter(valid))
@@ -131,24 +142,28 @@ function createModeration({load=()=>{try{return JSON.parse(fs.readFileSync(file,
    const botIsAdmin=participants.some(p=>p.admin&&intersects(ids(p),self))
    if(!botIsAdmin){await warnDeletion();return true}
    const removedMessage=await sock.sendMessage(jid,{delete:m.key}).then(()=>true).catch(e=>{console.warn('Moderação: falha ao apagar mensagem:',e.message);return false})
-   if(!removedMessage&&!punish){await warnDeletion();return true}
+   if(!removedMessage){await warnDeletion();return true}
+   if(link){linkStrikes.set(fkey,{count:nextLinkStrike,at:t});if(linkStrikes.size>4000)linkStrikes.delete(linkStrikes.keys().next().value);persistLinkStrikes()}
    if(!punish){
+    if(link)await sock.sendMessage(jid,{text:(s.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.')+'\nTentativa '+nextLinkStrike+'/3. Na terceira tentativa, a pessoa será removida do grupo.'}).catch(()=>{})
     if(removedMessage&&mentionAll)await sock.sendMessage(jid,{text:s.customization?.mentionAllWarning||'⚠️ Não é permitido mencionar todos os membros neste grupo.'},{quoted:m}).catch(()=>{})
     return true
    }
-const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
+   const reason=linkKick?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
    const target=norm(member.id)||ids(member)[0]
    if(!valid(target))return true
    const removalKey=jid+'/'+target
    if(removals.has(removalKey)){await removals.get(removalKey);return true}
-   const warning=link?(s.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.'):(s.customization?.floodWarning||'⚠️ Evite enviar muitas mensagens seguidas.')
+   const warning=linkKick?(s.customization?.linkWarning||'⚠️ Links não são permitidos neste grupo.'):(s.customization?.floodWarning||'⚠️ Evite enviar muitas mensagens seguidas.')
    const kick=(async()=>{
     try{
      const result=await sock.groupParticipantsUpdate(jid,[target],'remove')
      if(String(result?.[0]?.status)!=='200')throw Error('remoção não confirmada')
      invalidate(jid)
      flood.delete(fkey)
-     await sock.sendMessage(jid,{text:warning+'\n🚫 @'+target.split('@')[0]+' foi removido do grupo por '+(link?'enviar link':'flood')+'.',mentions:[target]}).catch(()=>{})
+     if(linkKick){linkStrikes.delete(fkey);persistLinkStrikes()}
+     await sock.sendMessage(jid,{text:warning+'\n🚫 @'+target.split('@')[0]+' foi removido do grupo por '+(linkKick?'enviar links após dois avisos':'flood')+'.',mentions:[target]}).catch(()=>{})
+     if(typeof onRemoved==='function')try{await onRemoved({groupJid:jid,target,reason:linkKick?'envio de links após duas mensagens apagadas e dois avisos':'envio de mensagens em sequência acima do limite de antiflood'})}catch(e){console.warn('Moderação: falha ao notificar a pessoa removida:',e.message)}
      return true
     }catch(e){
      console.warn('Moderação: falha ao remover membro:',e.message)
@@ -170,11 +185,24 @@ const reason=link?'link':'flood',violationKey=fkey+'/'+reason,windowMs=600000
     if(admins.length){await sock.sendMessage(jid,{text:'🚨 Aviso aos administradores: @'+stable.split('@')[0]+' teve '+recent.length+' infrações de '+reason+' nos últimos 10 minutos.',mentions:[stable,...admins]}).then(()=>adminAlerts.set(violationKey,t)).catch(()=>{});if(adminAlerts.size>4000)adminAlerts.delete(adminAlerts.keys().next().value)}
    }
    return true
-  })()
+  })
+  userQueues.set(queueKey,operation);if(userQueues.size>4000)userQueues.delete(userQueues.keys().next().value)
+  void operation.then(()=>{if(userQueues.get(queueKey)===operation)userQueues.delete(queueKey)},()=>{if(userQueues.get(queueKey)===operation)userQueues.delete(queueKey)})
   seen.set(key,operation);if(seen.size>4096)seen.delete(seen.keys().next().value)
   try{return await operation}catch(e){seen.delete(key);throw e}
  }
- return {configure,inspect,silence,invalidate}
+ async function notifyRemoval(sock,groupJid,member,reason,prefix='.'){
+  const raw=typeof member==='string'?[member]:[member?.id,member?.jid,member?.phoneNumber,member?.lid]
+  const aliases=await resolveIds(sock,raw.map(norm).filter(valid))
+  const target=aliases.find(id=>id.endsWith('@s.whatsapp.net'))||aliases.find(id=>id.endsWith('@lid'))
+  if(!target)return false
+  let groupName='o grupo'
+  try{groupName=String((await sock.groupMetadata(groupJid)).subject||groupName).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,100)||groupName}catch{}
+  const commandPrefix=typeof prefix==='string'&&prefix.length===1?prefix:'.'
+  const message='Olá! Você foi removido do grupo “'+groupName+'”.\nMotivo identificado: '+String(reason||'remoção feita por um administrador; o bot não recebeu o motivo específico.')+'.\n\nO que você estava tentando fazer quando isso aconteceu? Se acredita que foi um engano, explique o contexto. Para enviar sua explicação e deixar feedback para a equipe responsável pelo bot, use:\n'+commandPrefix+'feedback sua explicação (5 a 1000 caracteres).\n\nO texto e seu identificador serão enviados ao responsável pelo bot. Não envie senhas ou códigos de acesso.'
+  try{await sock.sendMessage(target,{text:message});return true}catch(e){console.warn('Moderação: não foi possível enviar mensagem privada após remoção:',e.message);return false}
+ }
+ return {configure,inspect,silence,invalidate,rules,notifyRemoval}
 }
 module.exports={...createModeration(),createModeration,hasLink}
 

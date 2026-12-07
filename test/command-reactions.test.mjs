@@ -7,6 +7,8 @@ test('every accepted name receives a thematic or fallback reaction',()=>{
  assert.equal(reactionFor('yt-test-new'),'🤖')
  assert.equal(reactionFor('shazam'),'🎵')
  assert.equal(reactionFor('figaudio'),'🎨')
+ assert.equal(reactionFor('atendimento'),'💬')
+ assert.equal(reactionFor('suporte'),'💬')
  assert.equal(reactionFor('adotarpet'),'🐾')
  assert.equal(reactionFor('hidetag'),'🛡️')
  assert.equal(reactionFor('rastreio'),'📦')

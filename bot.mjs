@@ -1,7 +1,8 @@
 import {publicPrivateCommand,createExitFeedback} from './private-feedback.mjs'
+import atendimento from './hiyuki/arquivos/js/atendimento-flow.cjs'
 import {GROUP_URL} from './sticker-brand.mjs'
 import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
-import {isStickerLinkCommand} from './sticker-link-policy.mjs'
+import {isLinkCommandAllowed} from './sticker-link-policy.mjs'
 import {reserveAudio} from './figaudio-limit.mjs'
 import {parseFigAudioArgs,clipDuration} from './figaudio-cut.mjs'
 import {namedRequest} from './message-ingress.mjs'
@@ -502,7 +503,8 @@ async function iniciar() {
         const name=comando.startsWith(prefix)?comando.slice(prefix.length).trim().split(/\s+/,1)[0].toLowerCase():''
         const owner=Boolean(name)&&await privateOwner(sock,m.key)
         if(m.key.fromMe&&!owner)continue
-        if(!owner&&!publicPrivateCommand(name)){
+        const activeConversation=name===''&&atendimento.hasActive(jid)
+        if(!owner&&!publicPrivateCommand(name)&&!activeConversation){
           const now=Date.now(),key=jid+'/'+m.key.id
           if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
             recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value)
@@ -514,11 +516,19 @@ async function iniciar() {
       }
       if(!responde(jid))continue
       if (aoVivo && jid?.endsWith('@g.us') && !panelDenied(jid)) {
-        const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid),donosJid,isStickerLinkCommand(comando,prefixo(jid))).catch(e=>{console.error('Moderacao:',e.message);return false})
+        const removida = await moderacao.inspect(sock,m,comando,groupBrand(jid),donosJid,isLinkCommandAllowed(comando,prefixo(jid)),({target,reason})=>moderacao.notifyRemoval(sock,jid,target,reason,prefixo(target))).catch(e=>{console.error('Moderacao:',e.message);return false})
         if (removida) continue
         queueRanking(m)
       }
       const restricted=Boolean(comando)&&(await commercialOnly(sock,m.key)||await isRemoteBlocked(sock,m.key,donosJid))
+      if(aoVivo&&!historico&&!restricted&&!m.key.fromMe&&!jid?.endsWith('@g.us')&&typeof texto==='string'&&!comando.startsWith(prefixo(jid))&&atendimento.hasActive(jid)){
+        const flowKey=jid+'/'+m.key.id
+        if(recentes.has(flowKey))continue
+        recentes.add(flowKey);if(recentes.size>4096)recentes.delete(recentes.values().next().value)
+        const result=await atendimento.handleText({jid,text:comando,prefix:prefixo(jid),supportJid:process.env.BOT_HUMAN_SUPPORT_JID,resolveContact:async()=>[...(await idsFor(sock,m.key))].find(id=>id.endsWith('@s.whatsapp.net')),sendHandoff:({groupJid,text})=>sock.sendMessage(groupJid,{text})})
+        if(result.reply)await responderTexto(sock,jid,result.reply,m)
+        continue
+      }
       const named = aoVivo && !historico && !restricted && !m.key.fromMe && !comando.startsWith(prefixo(jid))
         ? namedRequest(comando, ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo})), ia.enabled(jid)) : null
       if (named) comando = prefixo(jid)+named.command+' '+named.args

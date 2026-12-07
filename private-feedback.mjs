@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import {GROUP_URL} from './sticker-brand.mjs'
 import {idsFor} from './player-bridge.mjs'
 
-const publicCommands = new Set(['feedback','sugestao','sugestão','sugerir','rastreio','rastrear','encomenda','vincular','vincullar'])
+const publicCommands = new Set(['feedback','sugestao','sugestão','sugerir','rastreio','rastrear','encomenda','vincular','vincullar','atendimento','suporte'])
 export const publicPrivateCommand = name => publicCommands.has(name)
 
 export function createExitFeedback({file, allowed, prefix, officialId=process.env.BOT_OFFICIAL_GROUP_ID}) {

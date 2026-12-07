@@ -47,3 +47,28 @@ test('entry preserves custom prefix and departure has no command footer; preview
  await plugin.execute(c);assert.match(sent[2].text,/!menu/);assert.match(sent[2].text,/!figaudio/)
  await plugin.execute({...c,args:['saida','test']});assert.doesNotMatch(sent[3].text,/!menu|!figaudio/)
 })
+
+test('new entrants receive active group rules even when custom welcome is off',async()=>{
+ const sent=[],sock={sendMessage:async(_,message)=>sent.push(message)}
+ const store={get:async()=>({welcome:false,goodbye:false,welcomeText:'',goodbyeText:''})}
+ await deliverWelcome(sock,{id:group,action:'add',participants:['123@s.whatsapp.net']},store,'!',{
+  status:{antilink:true,antiflood:true,antitodos:false},rules:'Não compartilhe links sem autorização.'
+ })
+ assert.equal(sent.length,1)
+ assert.match(sent[0].text,/Confira as regras vigentes/)
+ assert.match(sent[0].text,/Não compartilhe links/)
+ assert.match(sent[0].text,/terceira tentativa remove/)
+ assert.match(sent[0].text,/7ª mensagem/)
+ assert.match(sent[0].text,/!regras/)
+ assert.deepEqual(sent[0].mentions,['123@s.whatsapp.net'])
+})
+
+test('entry uses rules configured through the group panel',async()=>{
+ const sent=[],sock={sendMessage:async(_,message)=>sent.push(message)}
+ const store={get:async()=>({welcome:false,goodbye:false})}
+ await deliverWelcome(sock,{id:group,action:'add',participants:['456@s.whatsapp.net']},store,'!',{
+  brand:{customization:{rules:'Não envie links de convite.'}},
+  status:{antilink:false,antiflood:false,antitodos:false},
+ })
+ assert.match(sent[0].text,/Não envie links de convite/)
+})

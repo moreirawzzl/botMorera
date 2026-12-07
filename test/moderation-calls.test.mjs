@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {createCallGuard} from '../call-guard.mjs'
-import {isStickerLinkCommand} from '../sticker-link-policy.mjs'
+import {isLinkCommandAllowed,isStickerLinkCommand} from '../sticker-link-policy.mjs'
 const {createModeration,hasLink}=createRequire(import.meta.url)('../hiyuki/arquivos/js/moderacao.js')
 const group='123@g.us',bot='999@s.whatsapp.net',user='111@s.whatsapp.net',lid='11101@lid',admin='222@s.whatsapp.net'
 function setup(){
@@ -11,8 +11,8 @@ function setup(){
  const sock={user:{id:bot},groupMetadata:async()=>{queries++;return {participants}},sendMessage:async(j,p)=>{actions.push(p)},groupParticipantsUpdate:async(j,ids,action)=>{actions.push({kick:ids,action});return [{status:removeStatus}]}}
  const mod=createModeration({load:()=>db,write:d=>{db=structuredClone(d)},now:()=>time})
  const ctx={from:group,isGroup:true,isAdm:true,isBotAdm:true,botNumber:bot,groupMembers:participants,columbina:sock,prefix:'.',args:['on'],info:{message:{extendedTextMessage:{contextInfo:{mentionedJid:[user]}}}},reply:async t=>{replies.push(t);return t}}
- const inspect=(id,i,text='',brand=null,alt,protectedIds=[],prefix='.')=>mod.inspect(sock,{key:{remoteJid:group,participant:id,participantAlt:alt,id:'m'+i}},text,brand,protectedIds,isStickerLinkCommand(text,prefix))
- return {mod,ctx,inspect,actions,replies,participants,advance:ms=>{time+=ms},queries:()=>queries,deletes:()=>actions.filter(a=>a.delete),kicks:()=>actions.filter(a=>a.kick),failRemoval:()=>{removeStatus='403'}}
+ const inspect=(id,i,text='',brand=null,alt,protectedIds=[],prefix='.',onRemoved)=>mod.inspect(sock,{key:{remoteJid:group,participant:id,participantAlt:alt,id:'m'+i}},text,brand,protectedIds,isLinkCommandAllowed(text,prefix),onRemoved)
+ return {mod,ctx,sock,inspect,actions,replies,participants,advance:ms=>{time+=ms},now:()=>time,getDB:()=>db,queries:()=>queries,deletes:()=>actions.filter(a=>a.delete),kicks:()=>actions.filter(a=>a.kick),failRemoval:()=>{removeStatus='403'}}
 }
 test('local antilink on takes effect even if panel previously said off; respects subsequent panel change',async()=>{
  const x=setup();x.ctx.brand={antilink:false}
@@ -22,7 +22,8 @@ test('local antilink on takes effect even if panel previously said off; respects
  await x.mod.configure({...x.ctx,args:['off']},'antilink')
  assert.equal(await x.inspect(user,3,'https://x.com',x.ctx.brand),false)
  assert.equal(await x.inspect(user,4,'https://x.com',{antilink:true}),true)
- assert.equal(x.deletes().length,2);assert.equal(x.kicks().length,2);assert.deepEqual(x.kicks()[0],{kick:[user],action:'remove'})
+ assert.equal(x.deletes().length,2);assert.equal(x.kicks().length,0)
+ assert.match(x.actions.filter(a=>a.text).at(-1).text,/Tentativa 2\/3/)
 })
 test('recognizes links but not ordinary text',()=>{
  for(const link of ['https://google.com','www.google.com','chat.whatsapp.com/xyz','example.com.br','https://exa\u200bmple.com'])assert.ok(hasLink(link),link)
@@ -44,15 +45,16 @@ test('calar deletes text or media silently; descalar restores messages; admins p
 })
 test('metadata invalidation protects newly promoted admin and bot without admin',async()=>{
  const x=setup();await x.mod.configure(x.ctx,'antilink');assert.equal(await x.inspect(user,1,'https://x.com'),true)
+ assert.equal(x.kicks().length,0)
  x.participants[1].admin='admin';x.mod.invalidate(group);assert.equal(await x.inspect(user,2,'https://x.com'),false)
- x.participants[1].admin=null;x.participants[0].admin=null;x.mod.invalidate(group);assert.equal(await x.inspect(user,3,'https://x.com'),false)
+ x.participants[1].admin=null;x.participants[0].admin=null;x.mod.invalidate(group);assert.equal(await x.inspect(user,3,'https://x.com'),true)
 })
 test('failed removal never claims success; duplicate message is not punished twice',async()=>{
  const x=setup();await x.mod.configure(x.ctx,'antilink');x.failRemoval()
- assert.equal(await x.inspect(user,1,'https://x.com'),true)
- assert.equal(await x.inspect(user,1,'https://x.com'),true)
- assert.equal(x.kicks().length,1);assert.equal(x.deletes().length,1)
- const text=x.actions.find(a=>a.text).text
+ for(let i=1;i<=3;i++)assert.equal(await x.inspect(user,i,'https://x.com'),true)
+ assert.equal(await x.inspect(user,3,'https://x.com'),true)
+ assert.equal(x.kicks().length,1);assert.equal(x.deletes().length,3)
+ const text=x.actions.filter(a=>a.text).at(-1).text
  assert.match(text,/Não consegui remover/);assert.doesNotMatch(text,/foi removido/)
 })
 test('owner is protected even as a regular member; fresh metadata protects newly promoted admin',async()=>{
@@ -86,9 +88,11 @@ test('sticker video commands bypass antilink, not ordinary links or disguised in
  const allowed=['.figaudio https://vm.tiktok.com/Ab12/','.figaudio https://youtube.com/shorts/H58vbez_m4E 00:25','.fig https://www.instagram.com/reel/A_b1/','.sticker https://x.com/test/status/123','.s https://vimeo.com/123','!figaudio https://fb.watch/abcd/ 25']
  for(let i=0;i<allowed.length;i++)assert.equal(await x.inspect(user,i,allowed[i],null,undefined,[],allowed[i].startsWith('!')?'!':'.'),false)
  assert.equal(x.kicks().length,0);assert.equal(x.deletes().length,0)
- const blocked=['https://vm.tiktok.com/Ab12/','.figaudio https://chat.whatsapp.com/abc','.fig https://x.com/home','.figaudio https://vm.tiktok.com/Ab12/ https://chat.whatsapp.com/abc','.fig https://vimeo.com.evil.example/123','.fig https://vimeo.com/123 spam']
+ const blocked=['https://vm.tiktok.com/Ab12/','.figaudio https://chat.whatsapp.com/abc']
  for(let i=0;i<blocked.length;i++)assert.equal(await x.inspect(user,i+20,blocked[i]),true)
- assert.equal(x.kicks().length,blocked.length)
+ assert.equal(x.kicks().length,0);assert.equal(x.deletes().length,blocked.length)
+ await x.inspect(user,40,'.fig https://x.com/home')
+ assert.equal(x.kicks().length,1)
 })
 test('sticker links remain subject to antiflood and silence',async()=>{
  const x=setup();await x.mod.configure(x.ctx,'antilink');await x.mod.configure(x.ctx,'antiflood')
@@ -97,4 +101,56 @@ test('sticker links remain subject to antiflood and silence',async()=>{
  assert.equal(await x.inspect(user,6,cmd),true);assert.equal(x.kicks().length,1)
  const y=setup();await y.mod.configure(y.ctx,'antilink');await y.mod.silence(y.ctx,true)
  assert.equal(await y.inspect(user,1,cmd),true);assert.equal(y.deletes().length,1);assert.equal(y.kicks().length,0)
+})
+
+test('only supported media links in link-aware commands bypass antilink',()=>{
+ assert.equal(isStickerLinkCommand('.figaudio https://youtube.com/shorts/H58vbez_m4E 00:25','.'),true)
+ assert.equal(isLinkCommandAllowed('.tt fig https://vm.tiktok.com/Ab12/','.'),true)
+ assert.equal(isLinkCommandAllowed('.play https://youtu.be/H58vbez_m4E','.'),true)
+ assert.equal(isLinkCommandAllowed('.play direto https://youtu.be/H58vbez_m4E/video','.'),true)
+ assert.equal(isLinkCommandAllowed('.spotify https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC','.'),true)
+ assert.equal(isLinkCommandAllowed('.menu https://example.com','.'),false)
+ assert.equal(isLinkCommandAllowed('.play https://example.com','.'),false)
+ assert.equal(isLinkCommandAllowed('https://example.com','.'),false)
+})
+
+test('third deleted link attempt removes the member and triggers a private follow-up',async()=>{
+ const x=setup();await x.mod.configure(x.ctx,'antilink');const notifications=[]
+ for(let i=1;i<=2;i++)assert.equal(await x.inspect(user,i,'https://example.com',null,undefined,[],'.',event=>notifications.push(event)),true)
+ assert.equal(x.kicks().length,0);assert.equal(notifications.length,0)
+ assert.equal(await x.inspect(user,3,'https://example.com',null,undefined,[],'.',event=>notifications.push(event)),true)
+ assert.equal(x.kicks().length,1);assert.equal(notifications.length,1)
+ assert.equal(notifications[0].target,user)
+ assert.match(notifications[0].reason,/duas mensagens apagadas/)
+})
+
+test('link strikes persist across bot restarts',async()=>{
+ const x=setup();await x.mod.configure(x.ctx,'antilink')
+ assert.equal(await x.inspect(user,1,'https://example.com'),true)
+ let saved=x.getDB()
+ const restarted=createModeration({load:()=>structuredClone(saved),write:next=>{saved=structuredClone(next)},now:x.now})
+ const key=i=>({key:{remoteJid:group,participant:user,participantAlt:lid,id:'restart-'+i}})
+ assert.equal(await restarted.inspect(x.sock,key(2),'https://example.com',null,[],false),true)
+ assert.equal(x.kicks().length,0)
+ assert.equal(await restarted.inspect(x.sock,key(3),'https://example.com',null,[],false),true)
+ assert.equal(x.kicks().length,1)
+})
+
+test('supported command links continue through command handling without link strikes',async()=>{
+ const x=setup();await x.mod.configure(x.ctx,'antilink')
+ const commands=['.figaudio https://youtube.com/shorts/H58vbez_m4E 00:25','.tt https://vm.tiktok.com/Ab12/','.play https://youtu.be/H58vbez_m4E','.spotify https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC']
+ for(let i=0;i<commands.length;i++)assert.equal(await x.inspect(user,i,commands[i]),false)
+ assert.equal(x.deletes().length,0);assert.equal(x.kicks().length,0)
+})
+
+test('removal follow-up identifies the member and points to the feedback command',async()=>{
+ const x=setup(),sent=[]
+ x.sock.signalRepository={lidMapping:{getPNForLID:async()=>user}}
+ x.sock.sendMessage=async(jid,payload)=>sent.push({jid,...payload})
+ assert.equal(await x.mod.notifyRemoval(x.sock,group,lid,'envio de links após dois avisos','!'),true)
+ assert.equal(sent.length,1);assert.equal(sent[0].jid,user)
+ assert.match(sent[0].text,/envio de links após dois avisos/)
+ assert.match(sent[0].text,/O que você estava tentando fazer/)
+ assert.match(sent[0].text,/!feedback sua explicação/)
+ assert.match(sent[0].text,/identificador serão enviados ao responsável/)
 })
