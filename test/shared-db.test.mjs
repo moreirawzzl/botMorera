@@ -15,6 +15,11 @@ globalThis.fetch=async(url,opts)=>{
  throw Error('Unexpected fetch');
 };
 test('shared mode does not read local state out of scope',()=>{assert.throws(()=>aura.ranking('test@g.us',['player']),/fora da transação/)});
+test('shared database can be required for deployments that must not use local balances',()=>{
+ assert.deepEqual(shared.resolveSharedDbMode({BOT_SHARED_DB:'1',BOT_REQUIRE_SHARED_DB:'1'}),{enabled:true,required:true});
+ assert.deepEqual(shared.resolveSharedDbMode({BOT_SHARED_DB:'0',BOT_REQUIRE_SHARED_DB:'1'}),{enabled:false,required:true});
+ assert.deepEqual(shared.resolveSharedDbMode({BOT_SHARED_DB:'0'}),{enabled:false,required:false});
+});
 test('state is committed before reply and duplicate is not executed',async()=>{
  const ctx={from:'test@g.us',info:{key:{id:'message'}},columbina:{sendMessage:async()=>{assert.ok(committed)}},reply:async()=>{assert.ok(committed)}};
  const plugin={category:'resenha',execute:async c=>{aura.addAura(c.from,'player',200);await c.reply('ok')}};

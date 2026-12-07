@@ -4,6 +4,7 @@
   "description": "bot paneleiro para WhatsApp",
   "scripts": {
     "start": "node --env-file-if-exists=.env supervisor.mjs",
+    "test": "node --test",
     "db:shared:import": "node setup-shared.mjs",
     "db:shared:check": "node --env-file-if-exists=.env check-shared.mjs"
   },

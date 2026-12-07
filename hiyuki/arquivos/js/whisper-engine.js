@@ -6,8 +6,9 @@ function candidates(platform,env){
  return [...(env.WHISPER_PYTHON?[[env.WHISPER_PYTHON,[]]]:[]),...(platform==='win32'?[['py',['-3.12']],['py',['-3']]]:[]),['python3',[]],['python',[]]]
 }
 function createEngine({run=runDefault,platform=process.platform,env=process.env,dir=path.join(root,'auth','whisper-runtime'),mkdir=fs.mkdirSync}={}){
- const python=path.join(dir,platform==='win32'?'Scripts/python.exe':'bin/python')
- const cache=path.join(dir,'models')
+ const paths=platform==='win32'?path.win32:path.posix
+ const python=paths.join(dir,platform==='win32'?'Scripts/python.exe':'bin/python')
+ const cache=paths.join(dir,'models')
  const opts={windowsHide:true,maxBuffer:2*1024*1024,env:{...env,PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8',HF_HOME:cache,OMP_NUM_THREADS:'2'}}
  const call=(exe,args,timeout=90000)=>run(exe,args,{...opts,timeout})
  const check=()=>call(python,['-c','from faster_whisper import WhisperModel'])
@@ -29,7 +30,7 @@ function createEngine({run=runDefault,platform=process.platform,env=process.env,
  async function prepare(){if(!setup)setup=install().catch(e=>{setup=null;throw e});return setup}
  async function transcribe(input,output,language){
   const exe=await prepare()
-  const script=path.join(__dirname,'whisper-worker.py')
+  const script=paths.join(__dirname,'whisper-worker.py')
   try{await call(exe,[script,input,output,language,cache],600000)}
   catch(e){throw Object.assign(new Error('Falha ao carregar o modelo ou transcrever.'),{stage:'inference',cause:e})}
  }

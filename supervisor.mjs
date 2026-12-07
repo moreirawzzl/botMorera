@@ -1,62 +1,111 @@
 import {enabled as panelEnabled,startPanel,receive as panelReceive,workerState,sendPolicy} from './panel-agent.mjs'
+import {createUpdateSafety} from './update-safety.mjs'
 import './runtime-info.mjs'
 import {spawn,execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
+import path from 'node:path'
 const root=fileURLToPath(new URL('./',import.meta.url))
 const exec=promisify(execFile)
 const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}
-let stopping=false,child,busy=false,desired=true,restartRequested=false,stopPanel
+let stopping=false,child,busy=false,desired=true,restartRequested=false,stopPanel,starting=true,startupBlocked=false
+let expectedUpdateRestart=false,verifyTimer
+const failingCandidates=new WeakSet()
 const gitRaw=async(...args)=>(await exec('git',args,{cwd:root,env,timeout:120000,maxBuffer:1024*1024,windowsHide:true})).stdout
 const git=async(...args)=>(await gitRaw(...args)).trim()
-async function update(){
- if(await git('branch','--show-current')!=='main')throw Error('A branch local precisa ser main.')
- const dirty=(await gitRaw('status','--porcelain','--untracked-files=no')).split(/\r?\n/).filter(Boolean);
- if(dirty.some(line=>line.slice(3)!=='hiyuki/database/config.json'||line.slice(0,3)!==' M '))throw Error('Existem alterações locais rastreadas. Atualização cancelada para preservar seus arquivos.');
- // A configuração do cliente pode diferir; o merge do Git recusa sobrescrevê-la se houver conflito.
- await git('fetch','origin','main')
- const before=await git('rev-parse','HEAD')
- const remote=await git('rev-parse','FETCH_HEAD')
- const [ahead,behind]=(await git('rev-list','--left-right','--count',before+'...'+remote)).split(/\s+/).map(Number)
- if(ahead>0&&behind===0)return {version:before.slice(0,8),updated:false,ahead}
- if(ahead>0&&behind>0)return {error:'A main local e a remota têm commits próprios. Integre a divergência manualmente antes de usar .push; nenhum reset foi executado.'}
- if(ahead===0&&behind===0)return {version:before.slice(0,8),updated:false,ahead:0}
- await git('merge','--ff-only','FETCH_HEAD')
- const after=await git('rev-parse','HEAD')
- const args=['install','--no-save','--package-lock=false','--no-audit','--no-fund','qrcode','node-webpmux']
- if(process.platform==='win32')await exec(process.env.ComSpec||'cmd.exe',['/d','/s','/c','npm '+args.join(' ')],{cwd:root,env,timeout:300000,windowsHide:true})
- else await exec('npm',args,{cwd:root,env,timeout:300000})
- return {version:after.slice(0,8),updated:true,ahead:0}
+async function npm(args,timeout=300000){
+ if(process.platform==='win32')return exec(process.env.ComSpec||'cmd.exe',['/d','/s','/c','npm '+args.join(' ')],{cwd:root,env,timeout,maxBuffer:16*1024*1024,windowsHide:true})
+ return exec('npm',args,{cwd:root,env,timeout,maxBuffer:16*1024*1024,windowsHide:true})
+}
+async function install(){
+ const {stdout,stderr}=await npm(['install','--no-save','--package-lock=false','--no-audit','--no-fund','qrcode','node-webpmux'])
+ if(stdout)process.stdout.write(stdout)
+ if(stderr)process.stderr.write(stderr)
+}
+async function runTests(){
+ const {stdout,stderr}=await exec(process.execPath,['--test'],{cwd:root,env,timeout:600000,maxBuffer:16*1024*1024,windowsHide:true})
+ if(stdout)process.stdout.write(stdout)
+ if(stderr)process.stderr.write(stderr)
+}
+const updateSafety=createUpdateSafety({git,install,runTests,configFile:path.join(root,'hiyuki','database','config.json'),stateFile:path.join(root,'auth','update-pending.json')})
+function clearVerifyTimer(){if(verifyTimer){clearTimeout(verifyTimer);verifyTimer=undefined}}
+function failCandidate(current,reason){
+ if(failingCandidates.has(current))return
+ failingCandidates.add(current)
+ clearVerifyTimer()
+ console.error('Atualização:',reason)
+ if(!current.killed)current.kill()
+ const force=setTimeout(()=>{if(child===current)current.kill('SIGKILL')},8000)
+ force.unref()
 }
 function launch(){
  if(stopping||!desired||child)return
+ const expectedVersion=updateSafety.pending?.after||null
+ let confirmed=false
  child=spawn(process.execPath,[fileURLToPath(new URL('./bot.mjs',import.meta.url))],{cwd:root,env:{...process.env,BOT_SUPERVISED:'1'},stdio:['inherit','inherit','inherit','ipc']})
  const current=child
  workerState('connecting');sendPolicy(current)
+ if(expectedVersion){
+  verifyTimer=setTimeout(()=>failCandidate(current,'a nova versão não conectou ao WhatsApp no prazo. Vou restaurar a versão anterior.'),180000)
+  verifyTimer.unref()
+ }
  current.on('message',async m=>{
   if(m?.type?.startsWith('panel-')){if(child===current)panelReceive(m);return;}
+  if(m?.type==='bot-ready'){
+   if(!expectedVersion||child!==current||confirmed)return
+   if(!updateSafety.matches(m.version))return failCandidate(current,'o bot conectou com uma revisão diferente da que foi atualizada.')
+   if(updateSafety.confirm(m.version)){confirmed=true;clearVerifyTimer();console.log('Atualização confirmada: WhatsApp conectado na revisão',m.version)}
+   return
+  }
   if(m?.type!=='bot-update'||typeof m.id!=='string')return
   const reply=data=>{if(current.connected)current.send({type:'bot-update-result',id:m.id,...data},()=>{})}
   if(busy)return reply({error:'Já existe uma atualização em andamento.'})
   busy=true
-  try{reply(await update())}catch(e){console.error('Atualização:',e.message);reply({error:'Não foi possível atualizar com segurança. Confira o CMD (branch, conflitos, rede ou dependências). Nenhum reset foi executado.'})}finally{busy=false}
+  try{
+   const result=await updateSafety.prepare()
+   if(result.updated)expectedUpdateRestart=true
+   reply(result)
+  }catch(e){if(e.stdout)process.stdout.write(e.stdout);if(e.stderr)process.stderr.write(e.stderr);console.error('Atualização:',e.message);reply({error:'Não foi possível atualizar com segurança. Confira o CMD (branch, alterações locais, rede, dependências ou testes). A versão anterior foi restaurada quando possível.'})}
+  finally{busy=false}
  })
  current.on('error',e=>console.error('Supervisor:',e.message))
- current.on('exit',(code,signal)=>{
-  if(child===current)child=undefined;workerState('stopped');
+ current.on('exit',async(code,signal)=>{
+  if(child===current)child=undefined
+  if(verifyTimer)clearVerifyTimer()
+  workerState('stopped')
   if(stopping){process.exitCode=0;return;}
-  if(restartRequested||code===75){restartRequested=false;if(desired)setTimeout(launch,1200);return}
+  const requestedUpdateRestart=expectedUpdateRestart&&code===75
+  expectedUpdateRestart=false
+  if(updateSafety.pending&&!requestedUpdateRestart){
+   try{
+    const result=await updateSafety.rollback()
+    console.error('Atualização revertida após falha de inicialização.',result.version)
+   }catch(e){desired=false;console.error('Rollback automático interrompido:',e.message);console.error('O bot permanecerá parado para preservar alterações locais. Revise o CMD antes de iniciá-lo novamente.');return}
+   if(desired)setTimeout(launch,1200)
+   return
+  }
+  if(restartRequested||requestedUpdateRestart||code===75){restartRequested=false;if(desired)setTimeout(launch,1200);return}
   if(panelEnabled){if(desired)setTimeout(launch,5000);return}
   console.log('Bot encerrado:',code,signal||'')
   process.exitCode=code||0
  })
 }
 for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{if(stopping)return;stopping=true;desired=false;stopPanel?.();if(child&&!child.killed)child.kill();setTimeout(()=>{if(child&&!child.killed)child.kill('SIGKILL');process.exit(0)},5000).unref();})
-launch()
-stopPanel=startPanel({getChild:()=>child,apply:(running,restart)=>{
- if(stopping)return;
- desired=running;
- if(!running){restartRequested=false;if(child&&!child.killed)child.kill();return;}
- if(restart&&child&&!child.killed){restartRequested=true;child.kill();return;}
- if(!child)launch();
-}})
+async function start(){
+ stopPanel=startPanel({getChild:()=>child,apply:(running,restart)=>{
+  if(stopping||startupBlocked)return;
+  desired=running;
+  if(!running){restartRequested=false;if(child&&!child.killed)child.kill();return;}
+  if(restart&&child&&!child.killed){restartRequested=true;child.kill();return;}
+  if(!child&&!starting)launch();
+ }})
+ if(updateSafety.pending&&!updateSafety.pending.tested){
+  try{
+   const result=await updateSafety.resumePreflight()
+   if(result.rolledBack)console.error('A verificação interrompida falhou; versão anterior restaurada.',result.version)
+  }catch(error){startupBlocked=true;desired=false;console.error('Inicialização bloqueada para preservar a revisão pendente:',error.message)}
+ }
+ starting=false
+ if(!startupBlocked&&desired)launch()
+}
+void start()

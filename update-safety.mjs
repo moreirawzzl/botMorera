@@ -1,0 +1,150 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+const sha = /^[a-f0-9]{40}$/i
+
+function validPending(value) {
+  return value && sha.test(value.before || '') && sha.test(value.after || '') && value.before !== value.after &&
+    typeof value.tested === 'boolean' && (value.configBackup === null || typeof value.configBackup === 'string')
+}
+
+export function createUpdateSafety({ git, install, runTests, configFile, stateFile }) {
+  let pending
+  try {
+    const value = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+    if (!validPending(value)) throw Error('Registro de atualização pendente inválido.')
+    pending = value
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+
+  function persist(value) {
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true })
+    const temporary = stateFile + '.tmp'
+    fs.writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 })
+    fs.renameSync(temporary, stateFile)
+  }
+
+  function clear() {
+    fs.rmSync(stateFile, { force: true })
+    pending = undefined
+  }
+
+  function restoreConfig(backup) {
+    if (backup === null) return
+    const temporary = configFile + '.rollback.tmp'
+    fs.mkdirSync(path.dirname(configFile), { recursive: true })
+    fs.writeFileSync(temporary, Buffer.from(backup, 'base64'), { mode: 0o600 })
+    try { fs.renameSync(temporary, configFile) }
+    catch {
+      fs.rmSync(configFile, { force: true })
+      fs.renameSync(temporary, configFile)
+    }
+  }
+
+  async function verifyRollbackTree(record) {
+    const dirty = (await git('status', '--porcelain', '--untracked-files=no')).split(/\r?\n/).filter(Boolean)
+    for (const line of dirty) {
+      if (line.slice(3) !== 'hiyuki/database/config.json' || line.slice(0, 3) !== ' M ') {
+        throw Error('Rollback cancelado: há alterações rastreadas feitas após a atualização.')
+      }
+      const current = fs.existsSync(configFile) ? fs.readFileSync(configFile).toString('base64') : null
+      if (current !== record.configBackup) {
+        throw Error('Rollback cancelado: config.json foi alterado depois da atualização.')
+      }
+    }
+  }
+
+  async function prepare() {
+    if (pending) return { error: 'Há uma atualização aguardando a confirmação de conexão. Reinicie ou aguarde a verificação antes de tentar novamente.' }
+    if (await git('branch', '--show-current') !== 'main') return { error: 'A branch local precisa ser main.' }
+
+    const dirty = (await git('status', '--porcelain', '--untracked-files=no')).split(/\r?\n/).filter(Boolean)
+    if (dirty.some(line => line.slice(3) !== 'hiyuki/database/config.json' || line.slice(0, 3) !== ' M ')) {
+      return { error: 'Existem alterações locais rastreadas. Atualização cancelada para preservar seus arquivos.' }
+    }
+
+    await git('fetch', 'origin', 'main')
+    const before = await git('rev-parse', 'HEAD')
+    const remote = await git('rev-parse', 'FETCH_HEAD')
+    const [ahead, behind] = (await git('rev-list', '--left-right', '--count', before + '...' + remote)).split(/\s+/).map(Number)
+    if (ahead > 0 && behind === 0) return { version: before.slice(0, 8), updated: false, ahead }
+    if (ahead > 0 && behind > 0) return { error: 'A main local e a remota têm commits próprios. Integre a divergência manualmente; nenhum reset foi executado.' }
+    if (ahead === 0 && behind === 0) return { version: before.slice(0, 8), updated: false, ahead: 0 }
+
+    const configBackup = fs.existsSync(configFile) ? fs.readFileSync(configFile).toString('base64') : null
+    let after
+    try {
+      await git('merge', '--ff-only', 'FETCH_HEAD')
+      after = await git('rev-parse', 'HEAD')
+      const record = { before, after, configBackup, tested: false }
+      if (!validPending(record)) throw Error('Não consegui validar o registro de rollback.')
+      persist(record)
+      pending = record
+      await install()
+      await runTests()
+      record.tested = true
+      persist(record)
+      pending = record
+      return { version: after.slice(0, 8), updated: true, ahead: 0 }
+    } catch (error) {
+      if (after) {
+        try {
+          if (await git('rev-parse', 'HEAD') !== after) throw Error('A HEAD mudou durante a atualização; rollback automático cancelado.')
+          await verifyRollbackTree({ before, after, configBackup })
+          await git('reset', '--hard', before)
+          restoreConfig(configBackup)
+          clear()
+          await install()
+        } catch (rollbackError) {
+          throw Error('A atualização falhou e o rollback também falhou. Verifique o CMD antes de reiniciar: ' + rollbackError.message)
+        }
+      }
+      throw Error((after ? 'Os testes ou a instalação falharam; voltei à versão anterior. ' : 'Não foi possível aplicar a atualização. ') + error.message)
+    }
+  }
+
+  function matches(version) {
+    return Boolean(pending && typeof version === 'string' && pending.after.startsWith(version))
+  }
+
+  function confirm(version) {
+    if (!matches(version)) return false
+    clear()
+    return true
+  }
+
+  async function rollback() {
+    if (!pending) return { rolledBack: false }
+    const record = pending
+    if (await git('branch', '--show-current') !== 'main') throw Error('Rollback cancelado: a branch local não é main.')
+    if (await git('rev-parse', 'HEAD') !== record.after) throw Error('Rollback cancelado: a HEAD mudou depois da atualização.')
+    await verifyRollbackTree(record)
+    await git('reset', '--hard', record.before)
+    restoreConfig(record.configBackup)
+    clear()
+    await install()
+    return { rolledBack: true, version: record.before.slice(0, 8) }
+  }
+
+  async function resumePreflight() {
+    if (!pending || pending.tested) return { tested: true, rolledBack: false }
+    try {
+      if (await git('rev-parse', 'HEAD') !== pending.after) throw Error('A HEAD não corresponde à atualização pendente.')
+      await install()
+      await runTests()
+      pending = { ...pending, tested: true }
+      persist(pending)
+      return { tested: true, rolledBack: false }
+    } catch (error) {
+      try {
+        const result = await rollback()
+        return { tested: false, rolledBack: true, version: result.version, error: error.message }
+      } catch (rollbackError) {
+        throw Error('A verificação retomada falhou e o rollback também foi interrompido: ' + rollbackError.message)
+      }
+    }
+  }
+
+  return { prepare, matches, confirm, rollback, resumePreflight, get pending() { return pending || null } }
+}

@@ -1,0 +1,78 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {createUpdateSafety} from '../update-safety.mjs'
+
+const before='a'.repeat(40),after='b'.repeat(40)
+function setup({dirty='',testError=false}={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'bot-update-safety-'))
+ const configFile=path.join(dir,'config.json'),stateFile=path.join(dir,'auth','update-pending.json')
+ fs.writeFileSync(configFile,'local config\n')
+ let head=before,status=dirty,fetches=0,resets=0,installs=0
+ const git=async(...args)=>{
+  if(args[0]==='branch')return 'main'
+  if(args[0]==='status')return status
+  if(args[0]==='fetch'){fetches++;return ''}
+  if(args[0]==='rev-parse'&&args[1]==='HEAD')return head
+  if(args[0]==='rev-parse'&&args[1]==='FETCH_HEAD')return after
+  if(args[0]==='rev-list')return head===after?'0 0':'0 1'
+  if(args[0]==='merge'){head=after;return ''}
+  if(args[0]==='reset'){head=args[2];resets++;return ''}
+  throw Error('git inesperado: '+args.join(' '))
+ }
+ const install=async()=>{installs++},runTests=async()=>{if(testError)throw Error('teste falhou')}
+ const makeSafety=()=>createUpdateSafety({git,configFile,stateFile,install,runTests})
+ const safety=makeSafety()
+ return {dir,configFile,stateFile,safety,makeSafety,git,get head(){return head},set head(v){head=v},get fetches(){return fetches},get resets(){return resets},get installs(){return installs},set status(v){status=v}}
+}
+
+test('update refuses tracked changes before fetching',async t=>{
+ const x=setup({dirty:' M bot.mjs'});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ const result=await x.safety.prepare()
+ assert.match(result.error,/alterações locais rastreadas/)
+ assert.equal(x.fetches,0)
+ assert.equal(x.head,before)
+})
+
+test('successful update records the candidate until connection confirmation',async t=>{
+ const x=setup();t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ const result=await x.safety.prepare()
+ assert.equal(result.updated,true)
+ assert.equal(x.safety.matches(after.slice(0,8)),true)
+ assert.equal(fs.existsSync(x.stateFile),true)
+ assert.equal(x.safety.confirm(after.slice(0,8)),true)
+ assert.equal(fs.existsSync(x.stateFile),false)
+})
+
+test('failed preflight restores the prior revision and local config',async t=>{
+ const x=setup({dirty:' M hiyuki/database/config.json',testError:true});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ await assert.rejects(x.safety.prepare(),/voltei à versão anterior/)
+ assert.equal(x.head,before)
+ assert.equal(x.resets,1)
+ assert.equal(x.installs,2)
+ assert.equal(fs.readFileSync(x.configFile,'utf8'),'local config\n')
+ assert.equal(fs.existsSync(x.stateFile),false)
+})
+
+test('rollback refuses to overwrite tracked edits made after update',async t=>{
+ const x=setup();t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ await x.safety.prepare()
+ x.status=' M bot.mjs'
+ await assert.rejects(x.safety.rollback(),/alterações rastreadas feitas após a atualização/)
+ assert.equal(x.head,after)
+ assert.equal(x.resets,0)
+})
+
+test('an interrupted preflight is rerun before startup confirms the update',async t=>{
+ const x=setup();t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ x.head=after
+ fs.mkdirSync(path.dirname(x.stateFile),{recursive:true})
+ fs.writeFileSync(x.stateFile,JSON.stringify({before,after,configBackup:fs.readFileSync(x.configFile).toString('base64'),tested:false}))
+ const resumed=x.makeSafety()
+ const result=await resumed.resumePreflight()
+ assert.deepEqual(result,{tested:true,rolledBack:false})
+ assert.equal(resumed.pending.tested,true)
+ assert.equal(x.installs,1)
+})

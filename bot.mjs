@@ -11,6 +11,7 @@ import {createQuotedMediaCache} from './call-sticker-media.mjs'
 import {handleCalls} from './call-guard.mjs'
 import {brandSticker} from './sticker-brand.mjs'
 import {createInventoryGate} from './panel-inventory.mjs'
+import {createGroupParticipantsHandler} from './group-membership-events.mjs'
 import {isLiveMessage,suppressSignalKeyLogs} from './message-ingress.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
@@ -433,6 +434,7 @@ async function iniciar() {
       observedPresence.clear();panelSession=randomUUID();panelOpenedAt=Date.now();panelVerified=false;panelConnection='online';panelStatus();
       if(panelEnabled){const t=setTimeout(()=>void panelInventory(sock),20000);t.unref();}
       console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
+      if(process.connected)process.send({type:'bot-ready',version:String(global.botRuntimeVersion||'').split(/\r?\n/,1)[0]},()=>{});
       void ia.prepareModel().catch(()=>console.warn('[IA] Não foi possível preparar o modelo local.'));
       for (const [chave, pedido] of Object.entries(registro.pedidos)) {
         if (pedido) enfileirar(chave)
@@ -690,7 +692,13 @@ async function iniciar() {
     file:path.join(pastaAuth,'feedback-saidas.json'),prefix:prefixo,
     allowed:async (socket,key)=>ativo===socket && await podeUsar(socket,key) && !await isRemoteBlocked(socket,key,donosJid)
   })
-  sock.ev.on('group-participants.update', evento => {moderacao.invalidate(evento.id);if(ativo===sock&&['add','remove'].includes(evento.action)){const own=[sock.user?.id,sock.user?.lid].filter(Boolean).map(Baileys.jidNormalizedUser);const ids=(evento.participants||[]).flatMap(p=>typeof p==='string'?[p]:[p?.id,p?.jid,p?.phoneNumber,p?.lid]).filter(Boolean).map(Baileys.jidNormalizedUser);if(ids.some(id=>own.includes(id)))reportPresence(sock,evento.id,evento.action==='add');}if(ativo!==sock||!responde(evento.id)||panelDenied(evento.id))return;void requestExitFeedback(sock,evento).catch(e=>console.error('Feedback de saída:',e.message));void boasVindas(sock,evento).catch(e=>console.error('Boas-vindas:',e.message));})
+  const handleParticipants=createGroupParticipantsHandler({
+    moderation:moderacao,isActive:socket=>ativo===socket,responds,panelDenied,
+    getOwnIds:socket=>[socket.user?.id,socket.user?.lid],normalizeJid:Baileys.jidNormalizedUser,
+    reportPresence,requestExitFeedback,boasVindas,
+    log:(label,error)=>console.error(label,error?.message)
+  })
+  sock.ev.on('group-participants.update',evento=>handleParticipants(sock,evento))
 }
 
 if (!ffmpegDisponivel) {

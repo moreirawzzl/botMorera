@@ -16,12 +16,12 @@ module.exports={name:'atualizar',aliases:['pull','push'],description:'Busca a ma
  if(busy)return c.reply('Já existe uma atualização em andamento.')
  busy=true
  try{
-  await c.reply('🔄 Buscando atualizações da main. O bot reiniciará se tudo estiver certo.')
+  await c.reply('🔄 Buscando atualizações da main. Vou instalar as dependências, rodar os testes e verificar a conexão após reiniciar.')
   const id=randomUUID()
   const result=await new Promise((resolve,reject)=>{
    const done=()=>{clearTimeout(timer);process.off('message',onMessage)}
    const onMessage=m=>{if(m?.type==='bot-update-result'&&m.id===id){done();resolve(m)}}
-   const timer=setTimeout(()=>{done();reject(Error('Tempo limite de atualização. Confira o CMD.'))},600000)
+   const timer=setTimeout(()=>{done();reject(Error('Tempo limite de atualização. Confira o CMD.'))},1200000)
    process.on('message',onMessage)
    process.send({type:'bot-update',id},e=>{if(e){done();reject(e)}})
   })
@@ -31,7 +31,7 @@ module.exports={name:'atualizar',aliases:['pull','push'],description:'Busca a ma
    return c.reply('✅ O bot já está na versão mais recente da main. Nenhuma reinicialização foi necessária.')
   }
   const message=await commitMessage()
-  await c.reply('✅ *MAIN SINCRONIZADA*\n\nCommit: '+result.version+'\nAlteração: '+message+'\n\n🔄 Reiniciando o bot...')
+  await c.reply('✅ *ATUALIZAÇÃO TESTADA*\n\nCommit: '+result.version+'\nAlteração: '+message+'\n\n🔄 Reiniciando e verificando a conexão. Se o WhatsApp não conectar, o supervisor tentará restaurar a versão anterior.')
   setTimeout(()=>process.exit(75),500)
  }catch(e){return c.reply('Não foi possível concluir a atualização. Confira o CMD.')}finally{busy=false}
 }}

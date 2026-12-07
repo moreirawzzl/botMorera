@@ -1,7 +1,7 @@
 const {wrap}=require('../../arquivos/js/moedaGrupo')
 const {members,match,quotedMentions,tag}=require('../../arquivos/js/resenhaMembros')
 const game=require('../../arquivos/js/auraJogo')
-module.exports={name:'tiraraura',description:'Proprietários: retira aura. Ex.: .tiraraura 500 ou .tiraraura @pessoa 500',async execute(c){
+module.exports={name:'tiraraura',aliases:['removeraura','retiraraura'],description:'Remove aura sua ou de uma pessoa do grupo. Ex.: .tiraraura 500 ou .tiraraura @pessoa 500',async execute(c){
  c=wrap(c);
  if(!c.isDono&&!c.isGroupDelegate)return c.reply('Exclusivo do dono ou do responsável deste grupo.')
  if(!c.isGroup)return c.reply('Só em grupos.')
