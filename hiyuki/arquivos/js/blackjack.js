@@ -30,7 +30,7 @@ function normalizeSeat(p){
  return p
 }
 function actionHelp(cmd,h,canSeparate,coin){
- return cmd+' comprar — receber carta\n'+cmd+' parar — manter total'+(h.cards.length===2?'\n'+cmd+' dobrar — adicionar '+h.bet+' '+coin+' e receber uma última carta':'')+(canSeparate?'\n'+cmd+' separar — adicionar '+h.bet+' '+coin+' e jogar duas mãos':'')
+ return cmd+' comprar — receber carta\n'+cmd+' parar — manter total'+(h.cards.length===2?'\n'+cmd+' dobrar — adicionar '+h.bet.toLocaleString('pt-BR')+' '+coin+' e receber uma última carta':'')+(canSeparate?'\n'+cmd+' separar — adicionar '+h.bet.toLocaleString('pt-BR')+' '+coin+' e jogar duas mãos':'')
 }
 function outcome(cards,dealer){const n=score(cards),m=score(dealer);return n>21?'lose':m>21||n>m?'win':n===m?'push':'lose'}
 function deck(){const a=['A','2','3','4','5','6','7','8','9','10','J','Q','K'].flatMap(r=>['♠','♥','♦','♣'].map(s=>({r,s})));for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
@@ -49,7 +49,7 @@ function tableStatus(c,t,coin,note=''){
   let line=(i+1)+'. '+tableTag(p.id)+' — aposta '+p.bet.toLocaleString('pt-BR')+' '+coin
   if(t.phase==='playing'){
    normalizeSeat(p)
-   line+='\n'+p.hands.map((h,j)=>'  '+(i===t.current&&j===p.current&&!h.done?'▶️ ':'')+'Mão '+(j+1)+': '+show(h.cards)+(h.cards.length===1?' — aguardando sua vez':' = '+score(h.cards))+' • '+h.bet+' '+coin+(h.done?' (encerrada)':'')).join('\n')
+   line+='\n'+p.hands.map((h,j)=>'  '+(i===t.current&&j===p.current&&!h.done?'▶️ ':'')+'Mão '+(j+1)+': '+show(h.cards)+(h.cards.length===1?' — aguardando sua vez':' = '+score(h.cards))+' • '+h.bet.toLocaleString('pt-BR')+' '+coin+(h.done?' (encerrada)':'')).join('\n')
   }
   return line
  }).join('\n')||'Ainda ninguém entrou.'
@@ -119,7 +119,7 @@ async function settleTable(c,d,g,t,coin){
  }
  const lines=t.players.map((p,i)=>{
   normalizeSeat(p);const results=[t.results[i]].flat()
-  return (i+1)+'. '+tableTag(p.id)+'\n'+p.hands.map((h,j)=>'Mão '+(j+1)+': '+show(h.cards)+' = '+score(h.cards)+' • '+labels[results[j]]+' • '+h.bet+' '+coin).join('\n')+'\nResultado líquido: '+(p.net>0?'+':'')+p.net.toLocaleString('pt-BR')+' '+coin+' • saldo '+p.balance.toLocaleString('pt-BR')
+  return (i+1)+'. '+tableTag(p.id)+'\n'+p.hands.map((h,j)=>'Mão '+(j+1)+': '+show(h.cards)+' = '+score(h.cards)+' • '+labels[results[j]]+' • '+h.bet.toLocaleString('pt-BR')+' '+coin).join('\n')+'\nResultado líquido: '+(p.net>0?'+':'')+p.net.toLocaleString('pt-BR')+' '+coin+' • saldo '+p.balance.toLocaleString('pt-BR')
  }).join('\n\n')
  const text='🏁 *RODADA ENCERRADA*\nBanca: '+show(t.dealer)+' = '+score(t.dealer)+'\n\n'+lines+'\n\nAura é pontuação virtual do grupo; sem dinheiro real.'
  delete g.table;save(d)
@@ -241,9 +241,9 @@ async function execute(c){
  if(q==='ajuda'||q==='regras')return help();
  const multi=await executeTable(c,d,g,me,q,cmd,coin);if(multi!==undefined)return multi;
  if(s&&!s.hands){s.hands=[{cards:s.player,bet:s.bet,done:false}];s.current=0;if(s.result)s.results=[s.result];save(d)}
- async function settle(results){s.results=results;save(d);const p=aura.finishBlackjack(c.from,s.id,results);if(p.error)return c.reply(p.error);if(results.some(x=>x==='win'||x==='natural')&&!s.counted){g.wins[me.id]=(g.wins[me.id]||0)+1;s.counted=true;}delete g.active[me.id];save(d);const net=p.net===undefined?null:p.net;return board(c,s,'♠ *RESULTADO DO BLACKJACK*\nMesa: '+show(s.dealer)+' = '+score(s.dealer)+'\n\n'+s.hands.map((h,i)=>'Mão '+(i+1)+': '+show(h.cards)+' = '+score(h.cards)+'\n'+labels[results[i]]+' • aposta '+h.bet+' '+coin).join('\n\n')+'\n\n'+(net===null?'': 'Resultado líquido: '+(net>0?'+':'')+net+' '+coin+'\n')+'Saldo: '+p.score+' '+coin,results)}
+ async function settle(results){s.results=results;save(d);const p=aura.finishBlackjack(c.from,s.id,results);if(p.error)return c.reply(p.error);if(results.some(x=>x==='win'||x==='natural')&&!s.counted){g.wins[me.id]=(g.wins[me.id]||0)+1;s.counted=true;}delete g.active[me.id];save(d);const net=p.net===undefined?null:p.net;return board(c,s,'♠ *RESULTADO DO BLACKJACK*\nMesa: '+show(s.dealer)+' = '+score(s.dealer)+'\n\n'+s.hands.map((h,i)=>'Mão '+(i+1)+': '+show(h.cards)+' = '+score(h.cards)+'\n'+labels[results[i]]+' • aposta '+h.bet.toLocaleString('pt-BR')+' '+coin).join('\n\n')+'\n\n'+(net===null?'': 'Resultado líquido: '+(net>0?'+':'')+net.toLocaleString('pt-BR')+' '+coin+'\n')+'Saldo: '+p.score.toLocaleString('pt-BR')+' '+coin,results)}
  async function advance(){const h=activeHand(s,s.deck);s.expires=Date.now()+600000;save(d);if(h)return display();if(s.hands.some(h=>score(h.cards)<=21))while(score(s.dealer)<17)s.dealer.push(s.deck.pop());save(d);return settle(s.hands.map(h=>outcome(h.cards,s.dealer)))}
- function display(){const h=s.hands[s.current],first=h.cards.length===2&&!h.done,split=s.hands.length===1&&first&&canSplit(h.cards);return board(c,s,'♠ *BLACKJACK*\nMesa: '+show([s.dealer[0]])+' | 🂠\n\n'+s.hands.map((v,i)=>(i===s.current?'▶️ ':'')+'Mão '+(i+1)+': '+show(v.cards)+(v.cards.length===1?' — aguardando sua vez':' = '+score(v.cards))+' • '+v.bet+' '+coin+(v.done?' (encerrada)':'')).join('\n')+'\n\n'+cmd+' comprar — receber carta\n'+cmd+' parar — manter total'+(first?'\n'+cmd+' dobrar — adicionar '+h.bet+' e receber uma última carta':'')+(split?'\n'+cmd+' separar — adicionar '+h.bet+' e jogar duas mãos':'')+'\nNão ultrapasse 21.')}
+ function display(){const h=s.hands[s.current],first=h.cards.length===2&&!h.done,split=s.hands.length===1&&first&&canSplit(h.cards);return board(c,s,'♠ *BLACKJACK*\nMesa: '+show([s.dealer[0]])+' | 🂠\n\n'+s.hands.map((v,i)=>(i===s.current?'▶️ ':'')+'Mão '+(i+1)+': '+show(v.cards)+(v.cards.length===1?' — aguardando sua vez':' = '+score(v.cards))+' • '+v.bet.toLocaleString('pt-BR')+' '+coin+(v.done?' (encerrada)':'')).join('\n')+'\n\n'+cmd+' comprar — receber carta\n'+cmd+' parar — manter total'+(first?'\n'+cmd+' dobrar — adicionar '+h.bet.toLocaleString('pt-BR')+' e receber uma última carta':'')+(split?'\n'+cmd+' separar — adicionar '+h.bet.toLocaleString('pt-BR')+' e jogar duas mãos':'')+'\nNão ultrapasse 21.')}
  // Recover a reserved action after interruption, without charging it twice.
  function applyPending(){const p=s.pending;if(!p)return {ok:true};const r=p.op==='start'?aura.reserveBlackjack(c.from,me.id,s.id,s.bet):aura.expandBlackjack(c.from,s.id,p.op,p.amount);if(r.error){delete s.pending;if(p.op==='start')delete g.active[me.id];save(d);return r;}if(p.op==='split'){splitHands(s,s.deck);}else if(p.op.startsWith('double')){const h=s.hands[p.index];h.bet+=p.amount;h.cards.push(s.deck.pop());h.done=true;}delete s.pending;save(d);return {ok:true};}
  if(s?.results)return settle(s.results);
