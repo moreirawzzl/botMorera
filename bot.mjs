@@ -286,7 +286,7 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
       }
     }
     const raw = montarCampo134(sticker, aud.audioMessage)
-    const outgoing = { __raw134: raw }
+    const outgoing = { stickerMessage: sticker, __raw134: raw }
     const encoded = Baileys.proto.Message.encode(outgoing).finish()
     const embedded = audioDaFigurinha(Baileys.proto.Message.decode(encoded))?.audio
     if (!embedded || !Buffer.from(embedded.fileSha256 || []).equals(aud.audioMessage.fileSha256)) {
