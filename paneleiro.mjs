@@ -10,6 +10,7 @@ import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import { registerExtras, muted, temPermissaoDono, temPermissaoIntegral, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
 import { isGroupDelegate as hasGroupDelegate } from './group-delegates.mjs'
+import { permissionRequiresAdmin } from './group-permissions.mjs'
 import fs from 'node:fs'
 import { donosJid, donoJid } from './owner-config.mjs'
 import os from 'node:os'
@@ -45,7 +46,7 @@ export function groupBrand(jid){const b=groupPolicies.get(jid)?.brand;return b&&
 globalThis.paneleiroCurrency=jid=>groupBrand(jid)?.currency;
 globalThis.paneleiroCustomization=jid=>groupBrand(jid)?.customization;
 const extra=jid=>groupBrand(jid)?.customization||{};
-export async function groupCommandAllowed(sock,info,name,delegated=false){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const plugin=manager.ObterComando(name);const canonical=plugin?.isAlias?(manager.ObterTodosComandos().find(x=>!x.isAlias&&x.aliases?.includes(name))?.name||name):name;if(policy?.disabledCommands?.includes(canonical))return false;if(c.permissions?.[canonical]!=='admins'||delegated)return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donosJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
+export async function groupCommandAllowed(sock,info,name,delegated=false){const from=info.key.remoteJid;if(!from?.endsWith('@g.us'))return true;const policy=groupPolicies.get(from);const c=extra(from);const canonical=canonicalName(name);if(commandDisabled(policy?.disabledCommands||[],name))return false;if(!permissionRequiresAdmin(name,c.permissions,canonicalName)||delegated)return true;const sender=await remetente(sock,info.key);if(await temPermissaoDono(sender,donosJid,sock,info.key))return true;const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);const meta=await sock.groupMetadata(from);return Array.isArray(meta?.participants)&&meta.participants.some(x=>x.admin&&[x.id,x.lid,x.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id=>ids.includes(id)));}
 export function prefixo(jid) {
   const custom=groupBrand(jid)?.prefix;if(custom)return custom;
   return manager.ObterPrefixoGrupo(jid) || config().prefix || '.'
