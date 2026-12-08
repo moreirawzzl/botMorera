@@ -15,7 +15,6 @@ import {createGroupParticipantsHandler} from './group-membership-events.mjs'
 import {isLiveMessage,suppressSignalKeyLogs} from './message-ingress.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
-import {memberCheck} from './member-access.mjs'
 import autoSticker from './hiyuki/arquivos/js/autosticker.js'
 import {media as convertMedia} from './paneleiro.mjs'
 import {cloudAuth,cloudAuthEnabled} from './cloud-auth.mjs'
@@ -623,7 +622,6 @@ async function iniciar() {
       if(emGrupo&&!(await groupCommandAllowed(sock,m,'figaudio'))){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Comando desativado ou restrito neste grupo.',m).catch(()=>{});continue;}
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
-      if(emGrupo){const access=await memberCheck(sock,m,'figaudio');if(!access.allowed){if(aoVivo&&!access.duplicate)await responderTexto(sock,jid,access.reason,m).catch(()=>{});continue;}}
       console.log('Comando '+prefix+'figaudio recebido.')
       if(emGrupo&&aoVivo&&ativo===sock)panelSend({type:'panel-command',jid,ms:0,heavy:true});
 

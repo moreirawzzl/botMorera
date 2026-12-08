@@ -5,7 +5,6 @@ import {unknownReply} from './command-suggestions.mjs'
 import {ia} from './ia-chat.mjs'
 import {welcomeStore,welcomeMessage,deliverWelcome} from './welcome-service.mjs'
 import {permanentOwners} from './owner-policy.mjs'
-import {memberCheck,manageMember} from './member-access.mjs'
 import {isGameShortcut,resolveGameShortcut} from './game-shortcuts.mjs'
 import sharedDB from './hiyuki/arquivos/js/shared-store.js'
 import { registerExtras, muted, temPermissaoDono, temPermissaoIntegral, quotedAuthor, resolveName, commercialOnly } from './extras.mjs'
@@ -35,7 +34,6 @@ const manager = new Manager()
 manager.carregarPlugins()
 registerExtras(manager)
 manager.commands.set('ia',{name:'ia',category:'inteligencia-ia',description:'Conversa com IA. Use ia on/off ou ia sua pergunta.',execute:ia.execute})
-manager.commands.set('limites',{name:'limites',category:'admin',description:'Administra limites diários e comandos por membro.',execute:manageMember})
 manager.commands.set('figaudio', { name: 'figaudio', description: 'Cria figurinha com som. Use figaudio <link> [segundo inicial] ou responda a um vídeo com figaudio 00:25.', category: 'cmds-aleatorios' })
 const canonicalName=name=>manager.ObterComando(name)?.originalName||manager.ObterComando(name)?.name||name;
 const commandDisabled=(disabled,name)=>disabled.some(k=>canonicalName(k)===canonicalName(name));
@@ -154,7 +152,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const alias=!existing&&custom.aliases?.find(x=>x.name===original);
   const resolved=alias?.target||original;
   const plugin=manager.ObterComando(resolved);
-  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key)){const access=await memberCheck(sock,info,original);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);return reply(own.reply);}if(!(await podeUsar(sock,info.key)))return;
+  if(!plugin){const own=custom.custom?.find(x=>x.name===original);if(own&&from.endsWith('@g.us')&&await podeUsar(sock,info.key))return reply(own.reply);if(!(await podeUsar(sock,info.key)))return;
     if(custom.unknownReply)return reply(custom.unknownReply);
     const sender=await remetente(sock,info.key),owner=await temPermissaoDono(sender,donosJid,sock,info.key),isGroup=from.endsWith('@g.us');
     const ids=[sender,info.key.participant,info.key.participantAlt].filter(Boolean).map(jidNormalizedUser);
@@ -209,7 +207,6 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const brand=groupBrand(from);
   const disabled=groupPolicies.get(from)?.disabledCommands||[];
   if(!await groupCommandAllowed(sock,info,resolved,isGroupDelegate))return reply(custom.disabledReply||'Este comando está desativado ou restrito aos administradores do grupo.');
-  if(canonical!=='limites'&&!isFullOwner){const access=await memberCheck(sock,info,canonical);if(!access.allowed)return access.duplicate?undefined:reply(access.reason);}
   if(canonical==='regras'&&!args.length&&custom.rules)return reply(custom.rules);
   if (plugin.category === 'resenha' && !manager.isResenhaAtiva(from)) return reply('O modo resenha está desligado.')
   const isGroup = from.endsWith('@g.us')
