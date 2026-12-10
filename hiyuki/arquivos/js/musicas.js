@@ -16,7 +16,7 @@ function resolveSessionFile(dir){
  if(fs.existsSync(hostedSession))return hostedSession
  // Some hosts expose secrets as environment variables instead of allowing a
  // private file upload. Decode only into this request's private temp directory.
- const encoded=(process.env.YTDLP_COOKIES_BASE64||'').replace(/\\s+/g,'')
+ const encoded=(process.env.YTDLP_COOKIES_BASE64||'').replace(/\s+/g,'')
  if(!encoded)return null
  if(encoded.length>3*1024*1024)throw Error('Sessão do YouTube excede o limite de 2 MB.')
  const cookies=Buffer.from(encoded,'base64')
