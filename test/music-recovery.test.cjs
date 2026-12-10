@@ -51,7 +51,7 @@ test('loads YouTube cookies from a Base64 hosting secret without logging their c
  if(process.platform==='win32')return t.skip('POSIX fixture')
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'yt-base64-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  const exe=path.join(dir,'yt-dlp'),log=path.join(dir,'calls')
- fs.writeFileSync(exe,'#!/bin/sh\nprintf "%s\\\n" "$@" >> "$TEST_YT_LOG"\necho "ERROR: Sign in to confirm you’re not a bot" >&2\nexit 1\n',{mode:0o700})
+ fs.writeFileSync(exe,'#!/bin/sh\nprintf "%s\\n" "$@" >> "$TEST_YT_LOG"\necho "ERROR: Sign in to confirm you’re not a bot" >&2\nexit 1\n',{mode:0o700})
  const cookie=Buffer.from('# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tsession-value\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tsecret-value\n').toString('base64')
  const keys=['YTDLP_PATH','YTDLP_COOKIES_FILE','YTDLP_COOKIES_BASE64','TEST_YT_LOG'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));t.after(()=>{for(const k of keys)if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]})
  process.env.YTDLP_PATH=exe;delete process.env.YTDLP_COOKIES_FILE;process.env.YTDLP_COOKIES_BASE64=cookie;process.env.TEST_YT_LOG=log
