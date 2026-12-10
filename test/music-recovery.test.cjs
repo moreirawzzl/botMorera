@@ -59,5 +59,5 @@ test('loads YouTube cookies from a Base64 hosting secret without logging their c
  const calls=fs.readFileSync(log,'utf8')
  assert.match(calls,/--cookies/)
  assert.doesNotMatch(calls,/session-value|secret-value/)
- assert.match(replies.at(-1),/YTDLP_COOKIES_BASE64/)
+ assert.match(replies.at(-1),/sessão configurada foi recusada/)
 })
