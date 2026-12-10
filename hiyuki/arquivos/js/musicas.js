@@ -9,6 +9,23 @@ const cache=path.resolve(__dirname,'../../database/musicas')
 const sessions=new Map()
 const ttl=5*60*1000
 let token, tokenUntil=0
+function resolveSessionFile(dir){
+ const configured=process.env.YTDLP_COOKIES_FILE?.trim()
+ if(configured)return configured
+ const hostedSession='/home/container/privado/youtube-cookies.txt'
+ if(fs.existsSync(hostedSession))return hostedSession
+ // Some hosts expose secrets as environment variables instead of allowing a
+ // private file upload. Decode only into this request's private temp directory.
+ const encoded=(process.env.YTDLP_COOKIES_BASE64||'').replace(/\\s+/g,'')
+ if(!encoded)return null
+ if(encoded.length>3*1024*1024)throw Error('Sessão do YouTube excede o limite de 2 MB.')
+ const cookies=Buffer.from(encoded,'base64')
+ const canonical=cookies.toString('base64').replace(/=+$/,'')
+ if(!cookies.length||cookies.length>2*1024*1024||canonical!==encoded.replace(/=+$/,''))throw Error('YTDLP_COOKIES_BASE64 inválido.')
+ const target=path.join(dir,'youtube-cookies.txt')
+ fs.writeFileSync(target,cookies,{mode:0o600,flag:'wx'})
+ return target
+}
 function ytdlp(){
  if(process.env.YTDLP_PATH)return process.env.YTDLP_PATH
  if(process.platform==='win32'&&process.env.LOCALAPPDATA){
@@ -126,15 +143,13 @@ async function downloadYouTube(ctx,item){
  if(!id||!/^[\w-]{11}$/.test(id))return ctx.reply('Link de vídeo inválido.')
  if(activeDownloads>=2)return ctx.reply('Conversor ocupado. Tente novamente em instantes.')
  activeDownloads++
- const hostedSession='/home/container/privado/youtube-cookies.txt'
- const sessionFile=process.env.YTDLP_COOKIES_FILE || (fs.existsSync(hostedSession) ? hostedSession : null)
  let dir,stage='baixar a mídia do YouTube',sessionStatus='missing'
  try {
   const url='https://www.youtube.com/watch?v='+id
   dir=fs.mkdtempSync(path.join(os.tmpdir(),'bot-paneleiro-musica-'))
   const video=item.format==='mp4'
   await ctx.reply('🎵 Preparando '+(video?'vídeo':'áudio')+': '+item.title)
-  const session=prepareSession(sessionFile,dir)
+  const session=prepareSession(resolveSessionFile(dir),dir)
   sessionStatus=session.status
   console.log('[play]',statusLabels[sessionStatus])
   const authentication=session.args
@@ -178,7 +193,10 @@ async function downloadYouTube(ctx,item){
   const diagnostic=String(error.stderr||error.message||'')
   if(isLoginRefusal(diagnostic)){
    console.error('[play]',sessionStatus==='ready'?'O YouTube recusou a autenticação apesar de carregar os cookies.':statusLabels[sessionStatus])
-   return ctx.reply('O YouTube não autorizou o áudio nesta hospedagem. Abra a gravação aqui: '+item.url)
+   const hint=sessionStatus==='ready'
+    ? 'A sessão configurada foi recusada; será necessário renová-la no servidor.'
+    : 'A hospedagem precisa de uma sessão válida. Configure YTDLP_COOKIES_FILE ou YTDLP_COOKIES_BASE64 nas variáveis secretas do servidor.'
+   return ctx.reply('O YouTube não autorizou o áudio nesta hospedagem. '+hint+' Não envie cookies no grupo nem no GitHub. Abra a gravação aqui: '+item.url)
   }
   if(/HTTP Error 429/i.test(diagnostic))return ctx.reply('O YouTube limitou os pedidos por enquanto. Tente mais tarde.')
   if(/HTTP Error 403/i.test(diagnostic))
