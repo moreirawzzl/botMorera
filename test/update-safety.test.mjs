@@ -32,7 +32,7 @@ function setup({dirty='',testError=false}={}){
  const install=async()=>{installs++},runTests=async()=>{if(testError)throw Error('teste falhou')}
  const makeSafety=()=>createUpdateSafety({git,configFile,stateFile,install,runTests})
  const safety=makeSafety()
- return {dir,configFile,stateFile,safety,makeSafety,git,get head(){return head},set head(v){head=v},get fetches(){return fetches},get resets(){return resets},get installs(){return installs},set status(v){status=v}}
+ return {dir,configFile,stateFile,safety,makeSafety,git,get head(){return head},set head(v){head=v},get fetches(){return fetches},get resets(){return resets},get installs(){return installs},get status(){return status},set status(v){status=v}}
 }
 
 test('update backs up host-specific source edits and applies main without deleting them',async t=>{
