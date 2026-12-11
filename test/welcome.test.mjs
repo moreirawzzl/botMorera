@@ -72,3 +72,18 @@ test('entry uses rules configured through the group panel',async()=>{
  })
  assert.match(sent[0].text,/Não envie links de convite/)
 })
+
+
+test('welcome delivery falls back to local settings when the panel is offline',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'welcome-offline-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(dir,'welkon.json'),JSON.stringify([group]));
+ fs.writeFileSync(path.join(dir,'legendas.json'),JSON.stringify({[group]:'Bem-vindo {nome}!'}));
+ const store=createWelcomeStore({dir,remote:async()=>{throw Error('painel offline')}});
+ const sent=[],sock={sendMessage:async(id,message)=>sent.push({id,message})};
+ const count=await deliverWelcome(sock,{id:group,action:'add',participants:['123@s.whatsapp.net']},store);
+ assert.equal(count,1);
+ assert.equal(sent.length,1);
+ assert.match(sent[0].message.text,/Bem-vindo @123!/);
+ assert.deepEqual(sent[0].message.mentions,['123@s.whatsapp.net']);
+});
