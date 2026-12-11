@@ -2,7 +2,7 @@ const SAFE_SOURCE_FILES = new Set(['bot.mjs', 'paneleiro.mjs'])
 const LOCAL_CONFIG = 'hiyuki/database/config.json'
 
 function lines(value) {
-  return String(value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  return String(value || '').split(/\r?\n/).filter(line => line.trim())
 }
 
 function parseStatus(output) {
