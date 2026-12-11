@@ -5,7 +5,8 @@ const sha = /^[a-f0-9]{40}$/i
 
 function validPending(value) {
   return value && sha.test(value.before || '') && sha.test(value.after || '') && value.before !== value.after &&
-    typeof value.tested === 'boolean' && (value.configBackup === null || typeof value.configBackup === 'string')
+    typeof value.tested === 'boolean' && (value.configBackup === null || typeof value.configBackup === 'string') &&
+    (value.stashSha === undefined || value.stashSha === null || sha.test(value.stashSha))
 }
 
 export function createUpdateSafety({ git, install, runTests, configFile, stateFile }) {
@@ -60,10 +61,11 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
     if (await git('branch', '--show-current') !== 'main') return { error: 'A branch local precisa ser main.' }
 
     const dirty = (await git('status', '--porcelain', '--untracked-files=no')).split(/\r?\n/).filter(Boolean)
-    const unsafeDirty = dirty.filter(line => line.slice(3) !== 'hiyuki/database/config.json' || line.slice(0, 3) !== ' M ')
+    const allowedLocal = new Set(['hiyuki/database/config.json', 'bot.mjs', 'paneleiro.mjs'])
+    const unsafeDirty = dirty.filter(line => !allowedLocal.has(line.slice(3)) || line.slice(0, 3) !== ' M ')
     if (unsafeDirty.length) {
       const files = [...new Set(unsafeDirty.map(line => line.slice(3).replace(/^.* -> /, '')))]
-      return { error: 'Existem alterações locais rastreadas em: ' + files.slice(0, 8).join(', ') + (files.length > 8 ? ' e mais ' + (files.length - 8) + ' arquivo(s)' : '') + '. Atualização cancelada para preservar seus arquivos. Faça backup ou revise essas alterações antes de tentar novamente.' }
+      return { error: 'Existem alterações locais rastreadas em: ' + files.slice(0, 8).join(', ') + (files.length > 8 ? ' e mais ' + (files.length - 8) + ' arquivo(s)' : '') + '. Atualização cancelada para preservar seus arquivos.' }
     }
 
     await git('fetch', 'origin', 'main')
@@ -75,11 +77,21 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
     if (ahead === 0 && behind === 0) return { version: before.slice(0, 8), updated: false, ahead: 0 }
 
     const configBackup = fs.existsSync(configFile) ? fs.readFileSync(configFile).toString('base64') : null
+    const sourceEdits = dirty.some(line => ['bot.mjs', 'paneleiro.mjs'].includes(line.slice(3)))
+    let stashSha = null
+    if (sourceEdits) {
+      const previousStash = await git('stash', 'list', '-1', '--format=%H')
+      await git('stash', 'push', '-m', 'bot-paneleiro-auto-update-local-backup', '--', 'bot.mjs', 'paneleiro.mjs')
+      stashSha = await git('stash', 'list', '-1', '--format=%H')
+      if (!stashSha || stashSha === previousStash) throw Error('Não consegui criar backup das alterações locais de bot.mjs/paneleiro.mjs.')
+    }
     let after
     try {
+      const remaining = (await git('status', '--porcelain', '--untracked-files=no')).split(/\r?\n/).filter(Boolean)
+      if (remaining.some(line => line.slice(3) !== 'hiyuki/database/config.json' || line.slice(0, 3) !== ' M ')) throw Error('O backup local não deixou a árvore de trabalho limpa.')
       await git('merge', '--ff-only', 'FETCH_HEAD')
       after = await git('rev-parse', 'HEAD')
-      const record = { before, after, configBackup, tested: false }
+      const record = { before, after, configBackup, stashSha, tested: false }
       if (!validPending(record)) throw Error('Não consegui validar o registro de rollback.')
       persist(record)
       pending = record
@@ -96,11 +108,15 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
           await verifyRollbackTree({ before, after, configBackup })
           await git('reset', '--hard', before)
           restoreConfig(configBackup)
+          if (stashSha) await git('stash', 'apply', stashSha)
           clear()
           await install()
         } catch (rollbackError) {
-          throw Error('A atualização falhou e o rollback também falhou. Verifique o CMD antes de reiniciar: ' + rollbackError.message)
+          throw Error('A atualização falhou e o rollback também falhou. O backup local continua guardado no Git stash. Verifique o CMD antes de reiniciar: ' + rollbackError.message)
         }
+      } else if (stashSha) {
+        try { await git('stash', 'apply', stashSha) }
+        catch (restoreError) { throw Error('A atualização não foi aplicada e o backup local continua no Git stash, mas não consegui restaurá-lo automaticamente: ' + restoreError.message) }
       }
       throw Error((after ? 'Os testes ou a instalação falharam; voltei à versão anterior. ' : 'Não foi possível aplicar a atualização. ') + error.message)
     }
@@ -124,6 +140,7 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
     await verifyRollbackTree(record)
     await git('reset', '--hard', record.before)
     restoreConfig(record.configBackup)
+    if (record.stashSha) await git('stash', 'apply', record.stashSha)
     clear()
     await install()
     return { rolledBack: true, version: record.before.slice(0, 8) }
