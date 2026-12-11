@@ -10,7 +10,7 @@ async function commitMessage(){
  }catch{return 'Descrição indisponível'}
 }
 let busy=false
-module.exports={name:'atualizar',aliases:['pull','push'],description:'Busca a main do GitHub e reinicia o bot com segurança.',async execute(c){
+module.exports={name:'atualizar',aliases:['pull'],description:'Busca a main do GitHub e reinicia o bot com segurança.',async execute(c){
  if(!c.isDono)return c.reply('Exclusivo do dono.')
  if(!process.send||process.env.BOT_SUPERVISED!=='1')return c.reply('Inicie pelo INICIAR-BOT.bat ou com npm start para habilitar a atualização remota.')
  if(busy)return c.reply('Já existe uma atualização em andamento.')
@@ -27,7 +27,7 @@ module.exports={name:'atualizar',aliases:['pull','push'],description:'Busca a ma
   })
   if(result.error)return c.reply(result.error)
   if(!result.updated){
-   if(result.ahead)return c.reply('✅ A versão remota já está incluída nesta cópia do bot. Há '+result.ahead+' commit(s) local(is) ainda não enviados ao GitHub. O comando .push atualiza a partir da main; ele não publica commits.')
+   if(result.ahead)return c.reply('✅ A versão remota já está incluída nesta cópia do bot. Há '+result.ahead+' commit(s) local(is) ainda não enviados ao GitHub. Use .push para publicar as alterações locais seguras para a main.')
    return c.reply('✅ O bot já está na versão mais recente da main. Nenhuma reinicialização foi necessária.')
   }
   const message=await commitMessage()
