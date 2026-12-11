@@ -1,5 +1,9 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
 const SAFE_SOURCE_FILES = new Set(['bot.mjs', 'paneleiro.mjs'])
 const LOCAL_CONFIG = 'hiyuki/database/config.json'
+const UPDATE_BACKUP = 'bot-paneleiro-auto-update-local-backup'
 
 function lines(value) {
   return String(value || '').split(/\r?\n/).filter(line => line.trim())
@@ -30,7 +34,17 @@ function parseAheadBehind(output) {
   return { ahead: Number(match[1]), behind: Number(match[2]) }
 }
 
-export function createGitPublisher({ git }) {
+function findUpdateBackup(output) {
+  for (const line of lines(output)) {
+    const [ref, sha, ...subject] = line.split('\t')
+    if (/^stash@\{\d+\}$/.test(ref || '') && /^[a-f0-9]{40}$/i.test(sha || '') && subject.join('\t') === UPDATE_BACKUP) {
+      return { ref, sha }
+    }
+  }
+  return null
+}
+
+export function createGitPublisher({ git, configFile } = {}) {
   if (typeof git !== 'function') throw TypeError('Informe a função git.')
   return async function publish({ message = 'Atualização do BOT Paneleiro' } = {}) {
     const branch = await git('branch', '--show-current')
@@ -40,10 +54,29 @@ export function createGitPublisher({ git }) {
     const { ahead, behind } = parseAheadBehind(await git('rev-list', '--left-right', '--count', 'HEAD...origin/main'))
     if (behind > 0) return { ok: false, reason: 'behind', ahead, behind }
 
-    const status = parseStatus(await git('status', '--porcelain=v1', '--untracked-files=all'))
+    let status = parseStatus(await git('status', '--porcelain=v1', '--untracked-files=all'))
     const stagedBefore = lines(await git('diff', '--cached', '--name-only'))
-    if (stagedBefore.some(file => !SAFE_SOURCE_FILES.has(file))) {
-      return { ok: false, reason: 'staged' }
+    if (stagedBefore.some(file => !SAFE_SOURCE_FILES.has(file))) return { ok: false, reason: 'staged' }
+
+    let updateBackup = null
+    // .atualizar stores host-specific source edits in this named stash after a safe update.
+    // Restore that backup only when the owner explicitly invokes .push and the source tree is clean.
+    if (!status.files.length && !stagedBefore.length) {
+      updateBackup = findUpdateBackup(await git('stash', 'list', '--format=%gd%x09%H%x09%s'))
+      if (updateBackup) {
+        const configBackup = configFile && fs.existsSync(configFile) ? fs.readFileSync(configFile) : null
+        try {
+          await git('stash', 'apply', updateBackup.sha)
+        } catch {
+          try { await git('reset', '--hard', 'HEAD') } catch {}
+          if (configBackup) {
+            fs.mkdirSync(path.dirname(configFile), { recursive: true })
+            fs.writeFileSync(configFile, configBackup, { mode: 0o600 })
+          }
+          return { ok: false, reason: 'stash-conflict' }
+        }
+        status = parseStatus(await git('status', '--porcelain=v1', '--untracked-files=all'))
+      }
     }
 
     if (status.files.length) await git('add', '--', ...status.files)
@@ -55,6 +88,12 @@ export function createGitPublisher({ git }) {
       const cleanMessage = String(message).replace(/[\r\n\u0000-\u001f]/g, ' ').trim().slice(0, 72) || 'Atualização do BOT Paneleiro'
       await git('-c', 'user.name=BOT Paneleiro', '-c', 'user.email=bot-paneleiro@users.noreply.github.com', 'commit', '-m', cleanMessage)
       committed = true
+    }
+
+    // Once restored edits are committed (or confirmed empty), remove only the exact backup we applied.
+    if (updateBackup) {
+      const current = findUpdateBackup(await git('stash', 'list', '--format=%gd%x09%H%x09%s'))
+      if (current?.sha === updateBackup.sha) await git('stash', 'drop', updateBackup.ref)
     }
 
     if (!committed && ahead === 0) return { ok: true, pushed: false, ahead: 0, skippedConfig: status.skippedConfig, files: [] }
