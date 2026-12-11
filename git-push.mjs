@@ -37,7 +37,7 @@ function parseAheadBehind(output) {
 function findUpdateBackup(output) {
   for (const line of lines(output)) {
     const [ref, sha, ...subject] = line.split('\t')
-    if (/^stash@\{\d+\}$/.test(ref || '') && /^[a-f0-9]{40}$/i.test(sha || '') && subject.join('\t') === UPDATE_BACKUP) {
+    if (/^stash@\{\d+\}$/.test(ref || '') && /^[a-f0-9]{40}$/i.test(sha || '') && /(?:^|: )bot-paneleiro-auto-update-local-backup$/.test(subject.join('\t'))) {
       return { ref, sha }
     }
   }
