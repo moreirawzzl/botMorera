@@ -20,11 +20,11 @@ function setup({dirty='',testError=false}={}){
   if(args[0]==='rev-list')return head===after?'0 0':'0 1'
   if(args[0]==='stash'&&args[1]==='list')return stashSha
   if(args[0]==='stash'&&args[1]==='push'){
-   savedSource=status.split(/\\r?\\n/).filter(line=>['bot.mjs','paneleiro.mjs'].includes(line.slice(3))).join('\\n')
-   status=status.split(/\\r?\\n/).filter(line=>!['bot.mjs','paneleiro.mjs'].includes(line.slice(3))).filter(Boolean).join('\\n')
+   savedSource=status.split(/\r?\n/).filter(line=>['bot.mjs','paneleiro.mjs'].includes(line.slice(3))).join('\n')
+   status=status.split(/\r?\n/).filter(line=>!['bot.mjs','paneleiro.mjs'].includes(line.slice(3))).filter(Boolean).join('\n')
    stashSha='c'.repeat(40);return ''
   }
-  if(args[0]==='stash'&&args[1]==='apply'){status=[savedSource,status].filter(Boolean).join('\\n');return ''}
+  if(args[0]==='stash'&&args[1]==='apply'){status=[savedSource,status].filter(Boolean).join('\n');return ''}
   if(args[0]==='merge'){head=after;return ''}
   if(args[0]==='reset'){head=args[2];resets++;return ''}
   throw Error('git inesperado: '+args.join(' '))
@@ -36,7 +36,7 @@ function setup({dirty='',testError=false}={}){
 }
 
 test('update backs up host-specific source edits and applies main without deleting them',async t=>{
- const x=setup({dirty:' M bot.mjs\\n M paneleiro.mjs'});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ const x=setup({dirty:' M bot.mjs\n M paneleiro.mjs'});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
  const result=await x.safety.prepare()
  assert.equal(result.updated,true)
  assert.equal(x.head,after)
