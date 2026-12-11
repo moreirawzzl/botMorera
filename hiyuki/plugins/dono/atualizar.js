@@ -31,7 +31,7 @@ module.exports={name:'atualizar',aliases:['pull','push'],description:'Busca a ma
    return c.reply('✅ O bot já está na versão mais recente da main. Nenhuma reinicialização foi necessária.')
   }
   const message=await commitMessage()
-  await c.reply('✅ *ATUALIZAÇÃO TESTADA*\n\nCommit: '+result.version+'\nAlteração: '+message+'\n\n🔄 Reiniciando e verificando a conexão. Se o WhatsApp não conectar, o supervisor tentará restaurar a versão anterior.')
+  await c.reply('✅ *ATUALIZAÇÃO TESTADA*\n\nCommit: '+result.version+'\nAlteração: '+message+(result.backedUpFiles?.length?'\n\n📦 Alterações locais preservadas em backup Git: '+result.backedUpFiles.join(', ')+'. A versão da main será usada após reiniciar.':'')+'\n\n🔄 Reiniciando e verificando a conexão. Se o WhatsApp não conectar, o supervisor tentará restaurar a versão anterior.')
   setTimeout(()=>process.exit(75),500)
  }catch(e){return c.reply('Não foi possível concluir a atualização. Confira o CMD.')}finally{busy=false}
 }}
