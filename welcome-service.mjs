@@ -7,7 +7,7 @@ const defaults={welcome:false,goodbye:false,welcomeText:'',goodbyeText:''};
 const base=process.env.BOT_PANEL_URL||'',secret=process.env.BOT_BRIDGE_SECRET||'';
 const moderation=createRequire(import.meta.url)('./hiyuki/arquivos/js/moderacao.js');
 const groupRulesFile=fileURLToPath(new URL('./hiyuki/arquivos/json/regras-grupos.json',import.meta.url));
-export const panelConfigured=Boolean(base||secret);
+export const panelConfigured=Boolean(base&&/^[a-f0-9]{64}$/i.test(secret));
 async function remoteRequest(jid,patch){
  if(!base||!(/^[a-f0-9]{64}$/i.test(secret)))throw Error('Integração do painel incompleta.');
  const url=new URL('/api/bridge/welcome',base);
@@ -23,7 +23,7 @@ export function createWelcomeStore({dir=fileURLToPath(new URL('./hiyuki/arquivos
  const pick=v=>Object.fromEntries(Object.keys(defaults).filter(k=>typeof v?.[k]===typeof defaults[k]).map(k=>[k,v[k]]));
  const valid=jid=>{if(!/^\d+(?:-\d+)?@g\.us$/.test(jid))throw Error('Grupo inválido.')};
  return {
- async get(jid){valid(jid);return {...local(jid),...(remote?pick(await remote(jid)): {})}},
+ async get(jid){valid(jid);const cached=local(jid);if(!remote)return cached;try{return {...cached,...pick(await remote(jid))}}catch(error){console.error('Boas-vindas: painel indisponível; usando configuração local:',error?.message||error);return cached}},
  async patch(jid,patch){valid(jid);if(!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)||typeof patch[k]!==typeof defaults[k]||(typeof patch[k]==='string'&&(patch[k].length>400||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(patch[k])))))throw Error('Configuração de boas-vindas inválida.');
  if(remote)return {...local(jid),...pick(await remote(jid,patch))};
  const all=read('welcome-settings.json',{});all[jid]={...local(jid),...patch};fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'welcome-settings.json'),tmp=file+'.'+randomUUID()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(all,null,2));fs.renameSync(tmp,file);return all[jid];
