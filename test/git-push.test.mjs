@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createGitPublisher} from '../git-push.mjs'
 
-function fakeGit({status=' M bot.mjs\\n M hiyuki/database/config.json',behind=0,ahead=0,branch='main'}={}){
+function fakeGit({status=' M bot.mjs\n M hiyuki/database/config.json',behind=0,ahead=0,branch='main'}={}){
  const calls=[]
  let staged=[]
  let committed=false
@@ -13,7 +13,7 @@ function fakeGit({status=' M bot.mjs\\n M hiyuki/database/config.json',behind=0,
   if(args[0]==='fetch')return ''
   if(args[0]==='rev-list')return ahead+' '+behind
   if(args[0]==='status')return status
-  if(args[0]==='diff'&&args[1]==='--cached')return staged.join('\\n')
+  if(args[0]==='diff'&&args[1]==='--cached')return staged.join('\n')
   if(args[0]==='add'){staged=args.slice(2);return ''}
   if(args.includes('commit')){committed=true;return ''}
   if(args[0]==='push'){pushed=true;return ''}
