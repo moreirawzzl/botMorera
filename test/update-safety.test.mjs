@@ -88,7 +88,7 @@ test('an interrupted preflight is rerun before startup confirms the update',asyn
 })
 
 test('rollback restores stashed host-specific source edits and local config',async t=>{
- const x=setup({dirty:' M bot.mjs\\n M paneleiro.mjs\\n M hiyuki/database/config.json'});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ const x=setup({dirty:' M bot.mjs\n M paneleiro.mjs\n M hiyuki/database/config.json'});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
  await x.safety.prepare()
  assert.equal(x.status,' M hiyuki/database/config.json')
  const result=await x.safety.rollback()
@@ -96,6 +96,6 @@ test('rollback restores stashed host-specific source edits and local config',asy
  assert.equal(x.head,before)
  assert.match(x.status,/ M bot.mjs/)
  assert.match(x.status,/ M paneleiro.mjs/)
- assert.match(x.status,/hiyuki\\/database\\/config\\.json/)
- assert.equal(fs.readFileSync(x.configFile,'utf8'),'local config\\n')
+ assert.match(x.status,/hiyuki\/database\/config\.json/)
+ assert.equal(fs.readFileSync(x.configFile,'utf8'),'local config\n')
 })
