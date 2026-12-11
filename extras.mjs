@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import { randomInt, randomUUID } from 'node:crypto'
 import * as baileys from '@whiskeysockets/baileys'
 import { groupDelegateCommands, getGroupDelegate, removeGroupDelegate, setGroupDelegate } from './group-delegates.mjs'
+import { enterGroupByInvite } from './group-invite.mjs'
+import { sendAdminDirectMessage } from './admin-direct-message.mjs'
 const {jidNormalizedUser,normalizeMessageContent,getDevice}=baileys
 const file = new URL('./hiyuki/database/mutes.json', import.meta.url)
 const read = () => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
@@ -231,29 +233,22 @@ export function registerExtras(manager) {
   manager.commands.set('admgrupo',groupDelegatePlugin)
   manager.commands.set('responsavel',{...groupDelegatePlugin,name:'responsavel',isAlias:true,originalName:'admgrupo'})
   const entrarPlugin=plugin('entrar','dono','Faz o bot entrar em um grupo por link de convite',async c=>{
-    const raw=c.q.trim();
-    if(!raw)return c.reply('Use '+c.prefix+'entrar https://chat.whatsapp.com/CODIGO');
-    let url;
-    try{url=new URL(raw)}catch{return c.reply('Link inválido. Envie o convite completo do WhatsApp.');}
-    if(url.protocol!=='https:'||url.hostname.toLowerCase()!=='chat.whatsapp.com'||url.username||url.password||url.port||url.search||url.hash)return c.reply('Link inválido. Use somente um convite https://chat.whatsapp.com/CODIGO.');
-    const code=url.pathname.split('/').filter(Boolean);
-    if(code.length!==1||!/^[A-Za-z0-9_-]{10,100}$/.test(code[0]))return c.reply('Não consegui identificar o código do convite. Confira o link e tente novamente.');
-    try{
-      const groupJid=await c.columbina.groupAcceptInvite(code[0]);
-      if(!groupJid||!groupJid.endsWith('@g.us'))return c.reply('O WhatsApp não confirmou a entrada no grupo. Confira se o convite ainda é válido.');
-      let subject='grupo';
-      try{subject=(await c.columbina.groupMetadata(groupJid)).subject||subject}catch{}
-      return c.reply('✅ BOT PANELEIRO entrou no grupo *'+subject+'* com sucesso!');
-    }catch(error){
-      const message=String(error?.message||'').toLowerCase();
-      if(/already|participant|409/.test(message))return c.reply('O BOT PANELEIRO já está nesse grupo.');
-      if(/expired|invalid|not.?found|404|401/.test(message))return c.reply('Esse convite parece inválido, expirado ou revogado. Gere um novo link no WhatsApp.');
-      console.error('Comando entrar:',error?.message||error);
-      return c.reply('Não consegui entrar no grupo. O convite pode estar inválido ou o WhatsApp pode ter recusado a solicitação.');
-    }
-  });
+    const raw=c.q.trim()
+    if(!raw)return c.reply('Use '+c.prefix+'entrar https://chat.whatsapp.com/CODIGO')
+    let result
+    try { result=await enterGroupByInvite(c.columbina,raw) }
+    catch(error) { return c.reply(error.message) }
+    if(!result.ok)return c.reply(result.message)
+    return c.reply('✅ BOT PANELEIRO entrou no grupo *'+result.subject+'* com sucesso!')
+  })
   manager.commands.set('entrar',entrarPlugin)
   const list=[
+    plugin('enviarmensagem','admin','Envia uma mensagem privada para um número, somente administradores',async c=>{
+      if(!c.isGroup||!c.isAdm)return c.reply('Somente administradores deste grupo podem usar este comando.')
+      const result=await sendAdminDirectMessage({sock:c.columbina,raw:c.q,sender:c.sender})
+      if(!result.ok)return c.reply(result.message+'\\nExemplo: '+c.prefix+'enviarmensagem 5511999999999 Olá, tudo bem?')
+      return c.reply('✅ Mensagem enviada no privado para '+result.number+'.')
+    }),
     ...['off','on','offlist'].map(action=>plugin(action,'dono',({off:'Restringe pessoa ao atendimento comercial',on:'Remove restrição comercial',offlist:'Lista pessoas em modo OFF'})[action],c=>offCommand(c,action))),
     plugin('add','admin','Adiciona membro ou envia convite privado quando a adição é bloqueada',async c=>{
       if(!c.isGroup||!admin(c))return c.reply('Somente administradores em grupos.')
