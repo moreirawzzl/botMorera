@@ -246,7 +246,7 @@ export function registerExtras(manager) {
     plugin('enviarmensagem','admin','Envia uma mensagem privada para um número, somente administradores',async c=>{
       if(!c.isGroup||!c.isAdm)return c.reply('Somente administradores deste grupo podem usar este comando.')
       const result=await sendAdminDirectMessage({sock:c.columbina,raw:c.q,sender:c.sender})
-      if(!result.ok)return c.reply(result.message+'\\nExemplo: '+c.prefix+'enviarmensagem 5511999999999 Olá, tudo bem?')
+      if(!result.ok)return c.reply(result.message+'\nExemplo: '+c.prefix+'enviarmensagem 5511999999999 Olá, tudo bem?')
       return c.reply('✅ Mensagem enviada no privado para '+result.number+'.')
     }),
     ...['off','on','offlist'].map(action=>plugin(action,'dono',({off:'Restringe pessoa ao atendimento comercial',on:'Remove restrição comercial',offlist:'Lista pessoas em modo OFF'})[action],c=>offCommand(c,action))),
