@@ -41,8 +41,15 @@ import {
   temAudio, duracao, gerarAudio, gerarFigurinha, audioDaFigurinha
 } from './lib.mjs'
 
-suppressSignalKeyLogs()
-await sharedDB.ready()
+// Astral inicia bot.mjs diretamente. Encaminhe a inicialização ao supervisor
+// para que AUTO_UPDATE preserve alterações locais antes de iniciar o worker.
+if (process.env.BOT_SUPERVISED !== '1') {
+  await import('./supervisor.mjs')
+  // Mantém este processo como launcher enquanto o supervisor administra o worker.
+  setInterval(() => {}, 0x7fffffff)
+} else {
+  suppressSignalKeyLogs()
+  await sharedDB.ready()
 const makeWASocket = Baileys.default || Baileys.makeWASocket
 const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = Baileys
 
@@ -711,6 +718,5 @@ if (process.argv.includes('--limpar-pedidos')) {
 }
 
 startPlayerBridge();
-
-
+}
 
