@@ -27,11 +27,12 @@ module.exports={
   try{
    await c.reply('📤 Verificando as alterações locais e a main do GitHub...')
    const {createGitPublisher}=await import(pathToFileURL(path.join(root,'git-push.mjs')).href)
-   const result=await createGitPublisher({git})({message:c.q||'Atualização do BOT Paneleiro'})
+   const result=await createGitPublisher({git,configFile:path.join(root,'hiyuki','database','config.json')})({message:c.q||'Atualização do BOT Paneleiro'})
    if(!result.ok){
     if(result.reason==='branch')return c.reply('O push só é permitido na branch main. Nenhum arquivo foi alterado.')
     if(result.reason==='behind')return c.reply('A main do GitHub tem '+result.behind+' commit(s) que ainda não estão neste servidor. Use .atualizar primeiro e depois tente .push novamente.')
     if(result.reason==='staged')return c.reply('Há arquivos já preparados para commit fora da lista segura. Nada foi enviado; não vou incluir configurações ou dados do servidor.')
+    if(result.reason==='stash-conflict')return c.reply('As alterações locais guardadas não puderam ser aplicadas sem conflito. O backup continua no Git stash; nenhum arquivo foi apagado.')
     return c.reply('Não foi possível publicar as alterações com segurança.')
    }
    if(!result.pushed)return c.reply('✅ Não há alterações de código para enviar.'+(result.skippedConfig?' O config.json local foi mantido apenas no servidor.':''))
