@@ -104,6 +104,13 @@ async function start(){
    const result=await updateSafety.resumePreflight()
    if(result.rolledBack)console.error('A verificação interrompida falhou; versão anterior restaurada.',result.version)
   }catch(error){startupBlocked=true;desired=false;console.error('Inicialização bloqueada para preservar a revisão pendente:',error.message)}
+ }else if(!updateSafety.pending&&process.env.AUTO_UPDATE==='1'){
+  try{
+   const result=await updateSafety.prepare()
+   if(result.error)console.error('Atualização automática segura ignorada:',result.error)
+   else if(result.updated)console.log('Atualização automática preparada e testada:',result.version,'Arquivos locais preservados:',(result.backedUpFiles||[]).join(', ')||'nenhum')
+   else console.log('Bot já está na versão atual:',result.version)
+  }catch(error){console.error('Atualização automática segura falhou; mantendo a versão atual quando possível:',error.message)}
  }
  starting=false
  if(!startupBlocked&&desired)launch()
