@@ -31,7 +31,7 @@ function setup({dirty='',testError=false}={}){
 test('update refuses tracked changes before fetching',async t=>{
  const x=setup({dirty:' M bot.mjs'});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
  const result=await x.safety.prepare()
- assert.match(result.error,/alterações locais rastreadas/)
+ assert.match(result.error,/alterações locais rastreadas em: bot\.mjs/)
  assert.equal(x.fetches,0)
  assert.equal(x.head,before)
 })
