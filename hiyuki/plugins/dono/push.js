@@ -35,7 +35,7 @@ module.exports={
     return c.reply('Não foi possível publicar as alterações com segurança.')
    }
    if(!result.pushed)return c.reply('✅ Não há alterações de código para enviar.'+(result.skippedConfig?' O config.json local foi mantido apenas no servidor.':''))
-   return c.reply('✅ *PUSH CONCLUÍDO*\\n\\nCommit: '+result.commit+'\\nArquivos: '+(result.files.join(', ')||'commits locais existentes')+(result.skippedConfig?'\\n\\n🔒 hiyuki/database/config.json não foi enviado.':'')+'\\n\\nA main do GitHub foi atualizada.')
+   return c.reply('✅ *PUSH CONCLUÍDO*\n\nCommit: '+result.commit+'\nArquivos: '+(result.files.join(', ')||'commits locais existentes')+(result.skippedConfig?'\n\n🔒 hiyuki/database/config.json não foi enviado.':'')+'\n\nA main do GitHub foi atualizada.')
   }catch(error){
    const detail=String(error?.stderr||error?.message||'')
    if(/authentication failed|permission denied|could not read username|write access|403/i.test(detail)){
