@@ -60,8 +60,10 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
     if (await git('branch', '--show-current') !== 'main') return { error: 'A branch local precisa ser main.' }
 
     const dirty = (await git('status', '--porcelain', '--untracked-files=no')).split(/\r?\n/).filter(Boolean)
-    if (dirty.some(line => line.slice(3) !== 'hiyuki/database/config.json' || line.slice(0, 3) !== ' M ')) {
-      return { error: 'Existem alterações locais rastreadas. Atualização cancelada para preservar seus arquivos.' }
+    const unsafeDirty = dirty.filter(line => line.slice(3) !== 'hiyuki/database/config.json' || line.slice(0, 3) !== ' M ')
+    if (unsafeDirty.length) {
+      const files = [...new Set(unsafeDirty.map(line => line.slice(3).replace(/^.* -> /, '')))]
+      return { error: 'Existem alterações locais rastreadas em: ' + files.slice(0, 8).join(', ') + (files.length > 8 ? ' e mais ' + (files.length - 8) + ' arquivo(s)' : '') + '. Atualização cancelada para preservar seus arquivos. Faça backup ou revise essas alterações antes de tentar novamente.' }
     }
 
     await git('fetch', 'origin', 'main')
