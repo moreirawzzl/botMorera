@@ -100,7 +100,7 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
       record.tested = true
       persist(record)
       pending = record
-      return { version: after.slice(0, 8), updated: true, ahead: 0 }
+      return { version: after.slice(0, 8), updated: true, ahead: 0, backedUpFiles: stashSha ? ['bot.mjs', 'paneleiro.mjs'] : [] }
     } catch (error) {
       if (after) {
         try {
