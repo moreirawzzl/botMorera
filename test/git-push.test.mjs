@@ -13,7 +13,7 @@ function fakeGit({status=' M bot.mjs\n M hiyuki/database/config.json',behind=0,a
   if(args[0]==='fetch')return ''
   if(args[0]==='rev-list')return ahead+' '+behind
   if(args[0]==='status')return status
-  if(args[0]==='stash'&&args[1]==='list')return stashBackup?'stash@{0}\t'+'c'.repeat(40)+'\tbot-paneleiro-auto-update-local-backup':''
+  if(args[0]==='stash'&&args[1]==='list')return stashBackup?'stash@{0}\t'+'c'.repeat(40)+'\tOn main: bot-paneleiro-auto-update-local-backup':''
   if(args[0]==='stash'&&args[1]==='apply'){stashApplied=true;status=' M bot.mjs\n M hiyuki/database/config.json';return ''}
   if(args[0]==='stash'&&args[1]==='drop'){stashDropped=true;return ''}
   if(args[0]==='diff'&&args[1]==='--cached')return staged.join('\n')
