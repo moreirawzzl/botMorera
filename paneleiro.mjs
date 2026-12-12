@@ -324,7 +324,7 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if(self.error)return reply(self.error);
   Object.assign(ctx,self.ctx);
   ctx.welcomeSettings=welcomeStore;
-  ctx.welcomePreview=(member,template,includeCommands=true)=>welcomeMessage(sock,from,member,template,{includeCommands,prefix});
+  ctx.welcomePreview=(member,template,includeCommands=true)=>welcomeMessage(sock,from,member,template,{includeCommands,includeCommunity:includeCommands,prefix});
   ctx.quotedAuthor = () => quotedAuthor(ctx)
   ctx.resolveName = id => resolveName(ctx,id)
   ctx.limparPedidos = limparPedidos
