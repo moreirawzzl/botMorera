@@ -33,7 +33,6 @@ function loadBank(){
    if(items.length)return items
   }
  }catch{}
- try{const parsed=JSON.parse(fs.readFileSync(DATA_FILE,'utf8'));if(Array.isArray(parsed.drawings)){const items=parsed.drawings.filter(x=>typeof x.word==='string'&&typeof x.file==='string'&&fs.existsSync(path.resolve(path.dirname(DATA_FILE),x.file))).map(x=>({answers:[x.word,...(Array.isArray(x.answers)?x.answers:[])],hint:x.category||'Desenho',file:path.resolve(path.dirname(DATA_FILE),x.file)}));if(items.length)return items}}catch{}
  return []
 }
 function quickDrawArt(drawing){
