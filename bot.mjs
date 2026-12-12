@@ -118,8 +118,8 @@ process.on('message',async m=>{
  }
 });
 const responde = jid => Boolean(ativo)
-const debugMessages=process.env.BOT_DEBUG_MESSAGES==='1';
-const debugMessage=(stage,detail='')=>{if(debugMessages)console.log('[Recepção]',stage,detail);};
+const debugMessages=process.env.BOT_DEBUG_MESSAGES!=='0';
+const debugMessage=(stage,detail='')=>{if(debugMessages)console.log('[MSG]',new Date().toISOString(),stage,detail);};
 // Keep database telemetry off the command path; bound pending work on small hosts.
 const rankingQueue=[];let rankingWorker=false;
 function queueRanking(m){if(rankingQueue.length>=500){console.warn('Ranking: fila cheia; contagem descartada.');return;}rankingQueue.push(m);if(rankingWorker)return;rankingWorker=true;void (async()=>{try{while(rankingQueue.length){const item=rankingQueue.shift();try{await rankinggrupo.count(item)}catch(e){console.error('Ranking compartilhado:',e.message)}}}finally{rankingWorker=false}})();}
@@ -482,17 +482,23 @@ async function iniciar() {
     debugMessage('lote recebido',`quantidade=${messages.length} tipo=${eventType} historico=${historico}`);
     for (const m of messages) {
       try {
-      if (!m.message || !m.key?.id) continue
+      const rawJid=m.key?.remoteJid||'jid-indisponivel'
+      const rawText=m.message?(Baileys.normalizeMessageContent?Baileys.normalizeMessageContent(m.message):m.message):null
+      const rawBody=rawText?.conversation??rawText?.extendedTextMessage?.text??rawText?.imageMessage?.caption??rawText?.videoMessage?.caption??rawText?.documentMessage?.caption??''
+      const rawKind=rawText?Object.keys(rawText).filter(k=>k!=='messageContextInfo').join(','):'sem-conteudo'
+      debugMessage('recebida',`tipo=${eventType} jid=${rawJid} id=${m.key?.id||'sem-id'} fromMe=${!!m.key?.fromMe} kind=${rawKind} texto=${String(rawBody).slice(0,100)}`)
+      if (!m.message || !m.key?.id) { debugMessage('ignorada','mensagem sem conteúdo ou ID'); continue }
       rememberName(m)
       const horario = Number(m.messageTimestamp)
       const agora = Math.floor(Date.now() / 1000)
       const timestampRecente = Number.isFinite(horario) && horario >= agora - 45 && horario <= agora + 5
-      const notifyAtual = eventType !== 'notify' || (timestampRecente && Number.isFinite(conectadoEm) && horario > conectadoEm)
-      const aoVivo=!historico&&notifyAtual&&isLiveMessage(eventType,horario,conectadoEm,agora);
-      if (historico && !(horario >= registro.desde) && !ia.enabled(m.key.remoteJid)) continue
-      if(!aoVivo&&!historico){debugMessage('evento antigo ignorado','tipo='+eventType);continue;}
+      // Baileys 'notify' is the live-delivery event. Do not discard it because
+      // the WhatsApp timestamp is missing, delayed, or slightly out of sync.
+      const notifyAtual = eventType === 'notify' || (eventType !== 'notify' && timestampRecente && Number.isFinite(conectadoEm) && horario > conectadoEm)
+      const aoVivo=!historico&&notifyAtual&&isLiveMessage(eventType,horario,conectadoEm,agora)
+      if (historico && !(horario >= registro.desde) && !ia.enabled(m.key.remoteJid)) {debugMessage('ignorada','mensagem antiga do histórico');continue}
+      if(!aoVivo&&!historico){debugMessage('ignorada',`não é mensagem ao vivo; tipo=${eventType} timestamp=${horario} conectadoEm=${conectadoEm}`);continue;}
       if(aoVivo&&eventType==='append')debugMessage('append recente aceito como mensagem ao vivo');
-
       const conteudo = Baileys.normalizeMessageContent
         ? Baileys.normalizeMessageContent(m.message)
         : m.message
@@ -685,8 +691,8 @@ async function iniciar() {
       }catch(e){console.error('Falha ao processar mensagem:',e.message);}
     }
   }
-  sock.ev.on('messages.upsert', ({ messages, type }) => receber(messages, false, type).catch(e => console.log(e.message)))
-  sock.ev.on('messaging-history.set', ({ messages, contacts }) => { rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.log(e.message)) })
+  sock.ev.on('messages.upsert', ({ messages=[], type }) => {debugMessage('upsert recebido',`tipo=${type} quantidade=${messages.length}`);receber(messages, false, type).catch(e => console.error('[MSG] Falha no processador de mensagens:',e));})
+  sock.ev.on('messaging-history.set', ({ messages=[], contacts }) => { debugMessage('histórico recebido',`quantidade=${messages.length}`);rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.error('[MSG] Falha ao processar histórico:',e)); })
   sock.ev.on('call', calls=>{if(ativo===sock)void handleCalls(sock,calls,()=>ativo===sock).catch(()=>console.warn('Chamadas: falha ao processar evento.'))})
   sock.ev.on('groups.update', updates=>{for(const group of updates||[])if(group.id)moderacao.invalidate(group.id)})
   sock.ev.on('groups.upsert', groups=>{
