@@ -26,4 +26,7 @@ jobs:
       - name: Install FFmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
-      - run: npm test
+      - name: Run tests with global AI enabled for the test harness
+        run: npm test
+        env:
+          AI_ENABLED: 'true'

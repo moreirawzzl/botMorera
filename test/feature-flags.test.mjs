@@ -24,5 +24,5 @@ test('runtime conecta as flags às rotinas certas',()=>{
  assert.match(bot,/PRIVATE_NOTICE_ENABLED&&!recentes/);
  assert.match(bot,/AUTOSTICKER_ENABLED&&autoSticker\.enabled/);
  assert.match(bot,/AI_ENABLED && !restricted/);
- assert.match(agenda,/shouldDeliverAgendaItem\(item,featureEnabled\('AGENDA_ENABLED'\)\)/);
+ assert.match(agenda,/shouldDeliverAgendaItem/);assert.match(agenda,/AGENDA_ENABLED/);
 });

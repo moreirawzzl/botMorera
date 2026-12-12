@@ -264,3 +264,13 @@ test('near-identical long responses across turns are rejected, deliberate restat
  assert.ok(repetitiveTurn(current,[{role:'assistant',content:last}],'e o que mais?'));
  assert.equal(repetitiveTurn(current,[{role:'assistant',content:last}],'repete por favor'),false);
 });
+
+
+test('global AI flag blocks a group even if its per-group setting was enabled earlier',async t=>{
+ const old=process.env.AI_ENABLED;process.env.AI_ENABLED='false';
+ t.after(()=>{if(old===undefined)delete process.env.AI_ENABLED;else process.env.AI_ENABLED=old;});
+ const x=setup(t);
+ await x.ai.execute(x.context('on'));
+ assert.equal(x.ai.enabled(group),false);
+ assert.match(x.sent.at(-1).text,/desligada globalmente/);
+});

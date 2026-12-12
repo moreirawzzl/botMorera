@@ -40,6 +40,7 @@ async function entregar(sock) {
   try {
     for (const [id, item] of Object.entries(ler())) {
       if (item.instante > Date.now()) continue
+      if (!shouldDeliverAgendaItem(item,featureEnabled('AGENDA_ENABLED'))) continue
       try {
         if (item.tipo) {
           const handler=handlers.get(item.tipo)
