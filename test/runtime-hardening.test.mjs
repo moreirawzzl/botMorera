@@ -53,3 +53,31 @@ test('lock impede segunda instância e libera apenas o próprio PID',()=>{
   first.release();assert.doesNotThrow(()=>acquireInstanceLock(file,{pid:12346,kill:()=>{}}).release());
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test('lock inclui hostname e heartbeat e atualiza sem perder propriedade',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paneleiro-heartbeat-')),file=path.join(dir,'instance.lock');
+ let now=1000, tick;
+ try {
+  const lock=acquireInstanceLock(file,{pid:222,hostname:'container-a',now:()=>now,getProcessStartToken:()=> 'start-a',setIntervalFn:fn=>(tick=fn,{unref(){}}),clearIntervalFn:()=>{}});
+  let saved=JSON.parse(fs.readFileSync(file,'utf8'));
+  assert.equal(saved.hostname,'container-a');assert.equal(saved.processStartToken,'start-a');assert.equal(saved.heartbeatAt,1000);
+  now=16000;tick();saved=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(saved.heartbeatAt,16000);
+  lock.release();assert.equal(fs.existsSync(file),false);
+ } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('lock recupera heartbeat morto, container reiniciado e PID reaproveitado',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paneleiro-stale-lock-')),file=path.join(dir,'instance.lock');
+ const noopInterval=()=>({unref(){}}),noopClear=()=>{};
+ try {
+  const first=acquireInstanceLock(file,{pid:333,hostname:'container-a',now:()=>1000,getProcessStartToken:()=> 'start-a',setIntervalFn:noopInterval,clearIntervalFn:noopClear});
+  first.release();
+  fs.writeFileSync(file,JSON.stringify({pid:333,hostname:'container-a',startedAt:new Date(0).toISOString(),heartbeatAt:1000,processStartToken:'start-a',lockId:'dead'}));
+  assert.doesNotThrow(()=>acquireInstanceLock(file,{pid:444,hostname:'container-a',now:()=>62001,kill:()=>{},getProcessStartToken:()=> 'start-b',setIntervalFn:noopInterval,clearIntervalFn:noopClear}).release());
+  fs.writeFileSync(file,JSON.stringify({pid:333,hostname:'container-a',startedAt:new Date(0).toISOString(),heartbeatAt:70000,processStartToken:'old',lockId:'reused'}));
+  assert.doesNotThrow(()=>acquireInstanceLock(file,{pid:444,hostname:'container-a',now:()=>70001,kill:()=>{},getProcessStartToken:pid=>pid===333?'new':'self',setIntervalFn:noopInterval,clearIntervalFn:noopClear}).release());
+  fs.writeFileSync(file,JSON.stringify({pid:333,hostname:'container-old',startedAt:new Date(0).toISOString(),heartbeatAt:70000,processStartToken:'old',lockId:'container'}));
+  assert.doesNotThrow(()=>acquireInstanceLock(file,{pid:444,hostname:'container-new',now:()=>70001,kill:()=>{},getProcessStartToken:()=> 'old',setIntervalFn:noopInterval,clearIntervalFn:noopClear}).release());
+ } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
