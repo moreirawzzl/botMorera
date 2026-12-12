@@ -101,6 +101,8 @@ async function execute(c){
  if((game.lastGuessAt?.[id]||0)+1200>now)return
  game.lastGuessAt=game.lastGuessAt||{};game.lastGuessAt[id]=now
  if(matches(game.current.index,arg)){game.guessed=game.guessed||{};game.guessed[game.current.id]=id;game.scores[id]=(game.scores[id]||0)+1;g.garticTournament=game;state.save(data);const ack=c.columbina.sendMessage(c.from,{text:'✅ '+mention(id)+' acertou *'+getBank()[game.current.index].answers[0]+'*! +1 ponto.\n📊 Placar: '+board(game.scores),mentions:[id]});if(Date.now()<game.deadline){const next=nextDrawing(c,game);await Promise.all([ack,next]);return}await ack;return finish(c,c.from,game)}
+ console.log('[GARTIC] Palpite incorreto:',{grupo:c.from,jogador:id,palpite:arg,desenhoId:game.current?.id});
+ return c.columbina.sendMessage(c.from,{text:'❌ '+mention(id)+' não foi dessa vez! Tente outro palpite.',mentions:[id]})
  return
 }
 module.exports={execute,svg,matches,pick,loadBank,finishScheduled}
