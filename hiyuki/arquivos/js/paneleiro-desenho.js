@@ -29,7 +29,7 @@ function loadBank(){
  try{
   const parsed=JSON.parse(fs.readFileSync(realFile,'utf8'))
   if(Array.isArray(parsed.drawings)){
-   const items=parsed.drawings.filter(x=>typeof x.word==='string'&&((typeof x.file==='string'&&fs.existsSync(path.resolve(__dirname,'../../',x.file)))||Array.isArray(x.drawing))).map(x=>({answers:[x.word],hint:x.category||x.source||'Desenho',file:typeof x.file==='string'?path.resolve(__dirname,'../../',x.file):null,drawing:Array.isArray(x.drawing)?x.drawing:null,source:x.source}))
+   const items=parsed.drawings.filter(x=>typeof x.word==='string'&&((typeof x.file==='string'&&fs.existsSync(path.resolve(__dirname,'../../..',x.file)))||Array.isArray(x.drawing))).map(x=>({answers:[x.word],hint:x.category||x.source||'Desenho',file:typeof x.file==='string'?path.resolve(__dirname,'../../',x.file):null,drawing:Array.isArray(x.drawing)?x.drawing:null,source:x.source}))
    if(items.length)return items
   }
  }catch{}
@@ -87,7 +87,7 @@ async function execute(c){
   if(!c.isDono)return c.reply('Apenas o dono do BOT Paneleiro pode iniciar o Gartic.')
   if(game?.status==='active')return c.reply('Já existe uma partida em andamento neste grupo.')
   const ms=duration(parts[1]),prize=Number(parts[2]);if(!ms||!Number.isSafeInteger(prize)||prize<1||prize>1000000)return c.reply('Use: '+c.prefix+'gartic start 10m 5000\nTempo: 1m a 2h. Prêmio: 1 a 1.000.000 Aura.')
-  const items=loadBank();if(!items.length)return c.reply('Não encontrei desenhos disponíveis.')
+  const items=loadBank();if(!items.length)return c.reply('Ainda não há desenhos reais instalados. Execute: npm run gartic:install')
   game={id:randomUUID(),owner:id,status:'active',startedAt:now,deadline:now+ms,duration:ms,prize,scores:{},guessed:{},sudden:false,phase:0,lastIndex:g.drawLastIndex??-1,current:null}
   g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'🎨 *GARTIC PANELEIRO COMEÇOU!*\n⏱️ Duração: '+parts[1]+'\n💰 Prêmio: '+prize.toLocaleString('pt-BR')+' '+currency(c.from)+' para o campeão.\n🏆 Cada desenho acertado vale 1 ponto!'});await nextDrawing(c,game);schedule(c,c.from,game);return
  }
@@ -97,7 +97,7 @@ async function execute(c){
   const timer=timers.get(c.from);if(timer)clearTimeout(timer);timers.delete(c.from);game.status='cancelled';g.garticTournament=game;state.save(data);return c.reply('Partida cancelada. Nenhum prêmio foi pago.')
  }
  if(sub==='placar'||sub==='ranking'){if(!game)return c.reply('Ainda não houve partida neste grupo.');return c.reply('📊 *PLACAR DO GARTIC*\n'+board(game.scores)+'\n'+(game.status==='active'?'⏱️ '+Math.ceil((game.deadline-now)/1000)+'s restantes.':'Partida encerrada.'))}
- if(!game||game.status!=='active')return c.reply('Não há partida ativa. Um administrador pode iniciar com:\n'+c.prefix+'gartic start 10m 5000')
+ if(!game||game.status!=='active')return c.reply('Não há partida ativa. Apenas o dono do bot pode iniciar com:\n'+c.prefix+'gartic start 10m 5000')
  if(game.current&&game.guessed?.[game.current.id])return c.reply('Esse desenho já foi acertado! O próximo está chegando.')
  if(!arg)return c.reply('Envie seu palpite com '+c.prefix+'gartic sua resposta')
  if(game.guessed?.[game.current.id])return
