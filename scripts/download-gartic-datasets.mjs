@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
-const out=path.join(root,'database','gartic-real')
+const out=path.join(root,'hiyuki','database','gartic-real')
 const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'paneleiro-gartic-'))
 await fs.mkdir(out,{recursive:true})
 const manifest=[]
@@ -25,7 +25,7 @@ try{
  const metaPath=await findFile(path.join(tmp,'gartic'),'metadata.json')
  if(!metaPath)throw new Error('metadata.json não encontrado no ZIP do Gartic')
  const meta=JSON.parse(await fs.readFile(metaPath,'utf8')),base=path.dirname(metaPath)
- for(const row of meta){if(!row?.word||!row?.image)continue;const source=path.resolve(base,row.image);try{await fs.access(source);const name='gartic-'+safe(row.id||row.word)+'-'+manifest.length+'.png',dest=path.join(out,name);await fs.copyFile(source,dest);manifest.push({source:'gartic.io',word:String(row.word),category:row.themeName||'Gartic',file:'database/gartic-real/'+name})}catch{}}
+ for(const row of meta){if(!row?.word||!row?.image)continue;const source=path.resolve(base,row.image);try{await fs.access(source);const name='gartic-'+safe(row.id||row.word)+'-'+manifest.length+'.png',dest=path.join(out,name);await fs.copyFile(source,dest);manifest.push({source:'gartic.io',word:String(row.word),category:row.themeName||'Gartic',file:'hiyuki/database/gartic-real/'+name})}catch{}}
  console.log('[GARTIC] '+manifest.length+' desenhos reais importados.')
  console.log('[QUICKDRAW] Baixando amostras vetoriais de '+categories.length+' categorias...')
  let total=0
