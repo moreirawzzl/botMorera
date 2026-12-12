@@ -98,3 +98,40 @@ test('join rules flag off sends neither fallback rules nor rule footer, but pres
  assert.match(sent[0].text,/Bem-vindo/);
  assert.doesNotMatch(sent[0].text,/REGRAS VIGENTES/);
 });
+
+
+test('.boasvindas on/off persists locally across restarts and overrides stale panel values',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'welcome-toggle-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let panel={welcome:false,goodbye:false,welcomeText:'',goodbyeText:''};
+ const remote=async(_jid,patch)=>{if(patch)panel={...panel,...patch};return {...panel}};
+ const make=()=>createWelcomeStore({dir,remote});
+ const replies=[];
+ const run=async(store,action)=>plugin.execute({
+  from:group,prefix:'.',args:[action],rawArgs:action,isGroup:true,isAdm:true,
+  welcomeSettings:store,reply:async message=>replies.push(message)
+ });
+ await run(make(),'on');
+ assert.equal((await make().get(group)).welcome,true);
+ // Simulate a restarted process with the panel returning an old OFF snapshot.
+ panel={welcome:false,goodbye:false,welcomeText:'',goodbyeText:''};
+ assert.equal((await make().get(group)).welcome,true);
+ await run(make(),'off');
+ assert.equal((await make().get(group)).welcome,false);
+ panel={welcome:true,goodbye:true,welcomeText:'',goodbyeText:''};
+ assert.equal((await make().get(group)).welcome,false);
+ assert.match(replies[0],/ativadas/);
+ assert.match(replies[1],/desativadas/);
+});
+
+test('welcome toggle survives panel outage and still sends old-style greeting',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'welcome-local-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const store=createWelcomeStore({dir,remote:async()=>{throw Error('offline')}});
+ await store.patch(group,{welcome:true,welcomeText:'Bem-vindo {nome} ao grupo!'});
+ const restarted=createWelcomeStore({dir,remote:async()=>{throw Error('offline')}});
+ const sent=[],sock={sendMessage:async(id,message)=>sent.push({id,message})};
+ assert.equal(await deliverWelcome(sock,{id:group,action:'add',participants:['123@s.whatsapp.net']},restarted),1);
+ assert.match(sent[0].message.text,/Bem-vindo @123 ao grupo!/);
+ assert.deepEqual(sent[0].message.mentions,['123@s.whatsapp.net']);
+});
