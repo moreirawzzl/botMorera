@@ -71,8 +71,6 @@ const RECONNECT_FAILURES_BEFORE_PAUSE = configNumber('RECONNECT_FAILURES_BEFORE_
 const RECONNECT_PAUSE_MS = configNumber('RECONNECT_PAUSE_MS',900000,60000)
 const OUTBOX_MIN_DELAY_MS=configNumber('OUTBOX_MIN_DELAY_MS',250,0)
 const OUTBOX_MAX_DELAY_MS=Math.max(OUTBOX_MIN_DELAY_MS,configNumber('OUTBOX_MAX_DELAY_MS',650,OUTBOX_MIN_DELAY_MS))
-const OUTBOX_CHAT_HOURLY_LIMIT=configNumber('OUTBOX_CHAT_HOURLY_LIMIT',120,1)
-const OUTBOX_CHAT_DAILY_LIMIT=configNumber('OUTBOX_CHAT_DAILY_LIMIT',500,1)
 const OUTBOX_RATE_PAUSE_MS=configNumber('OUTBOX_RATE_PAUSE_MS',900000,60000)
 // ==================================================
 
@@ -392,7 +390,7 @@ async function iniciar() {
   outbox=createOutbox({
     sendMessage:sendOriginal,relayMessage:relayOriginal,canSend:responde,
     transformContent:content=>Buffer.isBuffer(content?.sticker)?{...content,sticker:brandSticker(content.sticker)}:content,
-    limits:{minDelayMs:OUTBOX_MIN_DELAY_MS,maxDelayMs:OUTBOX_MAX_DELAY_MS,perChatHour:OUTBOX_CHAT_HOURLY_LIMIT,perChatDay:OUTBOX_CHAT_DAILY_LIMIT,pauseOn429Ms:OUTBOX_RATE_PAUSE_MS},
+    limits:{minDelayMs:OUTBOX_MIN_DELAY_MS,maxDelayMs:OUTBOX_MAX_DELAY_MS,pauseOn429Ms:OUTBOX_RATE_PAUSE_MS},
     onPause:({until,status})=>console.warn('[Outbox] Rate-overlimit; envios pausados até '+new Date(until).toISOString()+' (status '+status+').')
   })
   sock.outbox=outbox
