@@ -22,7 +22,7 @@ test('reações passam pela fila e pelo delay sem consumir limites da conversa',
   out.sendMessage('g',{react:{text:'🔥',key:{id:'b'}}})
  ]);
  assert.equal(sent.length,2);
- assert.deepEqual(delays,[25]);
+ assert.deepEqual(delays,[25,25]);
  await out.sendMessage('g',{text:'mensagem normal'});
  await assert.rejects(out.sendMessage('g',{text:'segunda mensagem'}),/limite horário/);
  assert.equal(out.stats.sent,3);
