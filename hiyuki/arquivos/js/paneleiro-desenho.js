@@ -1,7 +1,9 @@
 const state=require('./paneleiro-novidades-state')
+const aura=require('./auraJogo')
+const fs=require('node:fs')
+const path=require('node:path')
 const {randomInt,randomUUID}=require('node:crypto')
-const {gamePrize,currency}=require('./auraJogo')
-// Original vector illustrations, independent of other drawing games.
+const {currency,addAura}=aura
 const line=(d,fill='none',stroke='#262832',w=7)=>'<path d="'+d+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>'
 const circle=(x,y,r,fill)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" stroke="#262832" stroke-width="6"/>'
 const rect=(x,y,w,h,fill,rx=5)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+rx+'" fill="'+fill+'" stroke="#262832" stroke-width="6"/>'
@@ -21,23 +23,74 @@ const bank=[
  {answers:['borboleta'],hint:'Animal',art:line('M145 145 Q10 3 32 135 Q-3 245 145 183 Z','#b19af0')+line('M155 145 Q290 3 268 135 Q303 245 155 183 Z','#faad85')+line('M150 106 V222 M150 115 Q135 88 125 72 M150 115 Q165 88 175 72')+circle(70,145,15,'#fff1c2')+circle(230,145,15,'#fff1c2')},
  {answers:['coroa'],hint:'Acessório',art:line('M40 88 L103 153 L150 54 L197 153 L260 88 L235 235 H65 Z','#f4c34c')+circle(150,182,16,'#e66460')+circle(92,185,10,'#7bbee4')+circle(208,185,10,'#7bbee4')}
 ]
-function svg(index){return '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 300 300"><rect width="300" height="300" fill="#fffcf1"/>'+bank[index].art+'</svg>'}
-const norm=s=>state.norm(s).replace(/[-–]/g,' ').replace(/\s+/g,' ')
-const matches=(index,text)=>bank[index].answers.some(a=>norm(a)===norm(text))
-function pick(last,random=randomInt){const options=bank.map((_,i)=>i).filter(i=>i!==last);return options[random(options.length)]}
-async function show(c,r){const sharp=(await import('sharp')).default;const image=await sharp(Buffer.from(svg(r.index))).png().toBuffer();return c.columbina.sendMessage(c.from,{image,caption:'🎨 *DESENHO PANELEIRO*\nCategoria: '+bank[r.index].hint+'\nAdivinhe o desenho!\n'+c.prefix+'gartic palavra\n🏆 +100 '+currency(c.from)+'\n⏳ '+Math.ceil((r.expires-Date.now())/1000)+' segundos restantes.'},{quoted:c.info})}
-async function execute(c){
- if(!c.isGroup)return c.reply('Este jogo é para grupos.')
- const id=await state.player(c);if(!id)return c.reply('Não consegui identificar seu jogador.')
- const data=state.read(),g=state.group(data,c.from),now=Date.now(),arg=norm(c.q)
- let r=g.drawing
- if(r&&r.expires<=now){g.drawing=null;state.save(data);if(arg&&!['iniciar','jogar'].includes(arg))return c.reply('Tempo esgotado! A resposta era *'+bank[r.index].answers[0]+'*.');r=null}
- if(arg==='parar'||arg==='revelar'){if(!r)return c.reply('Não há rodada ativa.');if(r.owner!==id&&!c.isAdm&&!c.isDono)return c.reply('Só quem iniciou ou um administrador pode cancelar.');g.drawing=null;state.save(data);return c.reply('Rodada encerrada. Resposta: *'+bank[r.index].answers[0]+'*.')}
- if(!r){if(arg&&!['iniciar','jogar'].includes(arg))return c.reply('Inicie com '+c.prefix+'gartic.');if(g.drawLastAt&&now-g.drawLastAt<30000)return c.reply('Aguarde alguns segundos para iniciar outra rodada.');r={id:randomUUID(),owner:id,index:pick(g.drawLastIndex),expires:now+180000,guesses:{}};g.drawing=r;g.drawLastAt=now;g.drawLastIndex=r.index;state.save(data);return show(c,r)}
- if(!arg||arg==='iniciar'||arg==='jogar'){if(r.lastDisplay&&now-r.lastDisplay<10000)return c.reply('O desenho já está na conversa. Use '+c.prefix+'gartic palavra.');r.lastDisplay=now;state.save(data);return show(c,r)}
- if((r.guesses[id]||0)+3000>now)return
- r.guesses[id]=now
- if(matches(r.index,arg)){const prize=gamePrize(c.from,id,r.id);if(prize.error)return c.reply(prize.error);g.drawing=null;state.save(data);return c.columbina.sendMessage(c.from,{text:'🏆 @'+id.split('@')[0]+' acertou! Era *'+bank[r.index].answers[0]+'*.\n+100 '+currency(c.from)+'!',mentions:[id]},{quoted:c.info})}
- state.save(data);return c.reply('Errou! Tente outra palavra.')
+const DATA_FILE=path.resolve(__dirname,'../../database/gartic-drawings.json')
+function loadBank(){
+ try{const parsed=JSON.parse(fs.readFileSync(DATA_FILE,'utf8'));if(Array.isArray(parsed.drawings)){const items=parsed.drawings.filter(x=>typeof x.word==='string'&&typeof x.file==='string'&&fs.existsSync(path.resolve(path.dirname(DATA_FILE),x.file))).map(x=>({answers:[x.word,...(Array.isArray(x.answers)?x.answers:[])],hint:x.category||'Desenho',file:path.resolve(path.dirname(DATA_FILE),x.file)}));if(items.length)return items}}catch{}
+ return bank
 }
-module.exports={execute,bank,svg,matches,pick}
+function svg(index,items=loadBank()){const item=items[index];return '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 300 300"><rect width="300" height="300" fill="#fffcf1"/>'+item.art+'</svg>'}
+const norm=s=>state.norm(s).replace(/[-–]/g,' ').replace(/\s+/g,' ')
+function matches(index,text,items=loadBank()){return (items[index]?.answers||[]).some(a=>norm(a)===norm(text))}
+function pick(last,items=loadBank(),random=randomInt){const options=items.map((_,i)=>i).filter(i=>i!==last);return options[random(options.length)]}
+const timers=new Map()
+function duration(text){const m=String(text||'').trim().match(/^(\d+)(s|m|h)$/i);if(!m)return 0;const n=Number(m[1]),unit=m[2].toLowerCase(),ms=n*(unit==='h'?3600000:unit==='m'?60000:1000);return ms>=60000&&ms<=7200000?ms:0}
+function mention(id){return '@'+String(id).split('@')[0]}
+function board(scores){return Object.entries(scores||{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id,n],i)=>(i+1)+'. '+mention(id)+' — '+n+' acerto(s)').join('\n')||'Ninguém pontuou.'}
+async function sendText(c,text){return c.columbina.sendMessage(c.from,{text})}
+async function sendDrawing(c,game){
+ const items=loadBank(),sharp=(await import('sharp')).default,item=items[game.current.index]
+ const image=item.file?await fs.promises.readFile(item.file):await sharp(Buffer.from(svg(game.current.index,items))).png().toBuffer()
+ return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\nCategoria: '+item.hint+'\nQuem acertar primeiro marca 1 ponto!\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.'})
+}
+function nextDrawing(c,game){
+ const data=state.read(),g=state.group(data,c.from),items=loadBank(),last=game.lastIndex
+ game.current={index:pick(last,items),id:randomUUID()};game.lastIndex=game.current.index
+ g.garticTournament=game;state.save(data)
+ return sendDrawing(c,game)
+}
+async function finish(c,groupId,game){
+ const data=state.read(),g=state.group(data,groupId),saved=g.garticTournament
+ if(!saved||saved.id!==game.id||saved.status!=='active')return
+ if(game.sudden){const top=Math.max(0,...Object.values(game.scores||{})),leaders=Object.entries(game.scores||{}).filter(([,n])=>n===top).map(([id])=>id);if(leaders.length>1){game.deadline=Date.now()+60000;game.scores={};game.sudden=true;game.phase=(game.phase||0)+1;g.garticTournament=game;state.save(data);await sendText(c,'⚡ *SPEEDRUNNER — NOVO DESEMPATE!*\nEmpate continua! Mais 1 minuto. Bora!');await nextDrawing(c,game);schedule(c,groupId,game);return}return payWinner(c,groupId,game,leaders[0],top)}
+ const top=Math.max(0,...Object.values(game.scores||{})),leaders=Object.entries(game.scores||{}).filter(([,n])=>n===top).map(([id])=>id)
+ if(leaders.length>1){game.sudden=true;game.phase=1;game.scores={};game.deadline=Date.now()+60000;g.garticTournament=game;state.save(data);await sendText(c,'⚡ *SPEEDRUNNER ATIVADO!*\nEmpate no primeiro lugar! Desempate de 1 minuto. Quem acertar mais desenhos vence!');await nextDrawing(c,game);schedule(c,groupId,game);return}
+ return payWinner(c,groupId,game,leaders[0],top)
+}
+async function payWinner(c,groupId,game,winner,points){
+ const data=state.read(),g=state.group(data,groupId),saved=g.garticTournament
+ if(!saved||saved.id!==game.id||saved.status!=='active')return
+ saved.status='finished';saved.winner=winner||null;state.save(data)
+ if(winner){const result=addAura(groupId,winner,game.prize);if(result.error){await sendText(c,'🏁 *FIM DE JOGO!*\n'+board(game.scores)+'\nNão consegui pagar o prêmio: '+result.error);return}await c.columbina.sendMessage(groupId,{text:'🏆 *GARTIC ENCERRADO!*\n\n🥇 Campeão: '+mention(winner)+'\n⭐ Pontuação: '+points+' acerto(s)\n💰 Prêmio: +'+game.prize.toLocaleString('pt-BR')+' '+currency(groupId)+'\n\n*Ranking final*\n'+board(game.scores),mentions:[winner]});return}
+ await sendText(c,'🏁 *GARTIC ENCERRADO!*\nNinguém pontuou nesta partida.')
+}
+function schedule(c,groupId,game){const old=timers.get(groupId);if(old)clearTimeout(old);const delay=Math.max(0,game.deadline-Date.now());const timer=setTimeout(()=>{timers.delete(groupId);finish(c,groupId,game).catch(()=>{})},delay);timer.unref?.();timers.set(groupId,timer)}
+async function execute(c){
+ if(!c.isGroup)return c.reply('O Gartic é jogado em grupos.')
+ const id=await state.player(c);if(!id)return c.reply('Não consegui identificar seu jogador.')
+ const data=state.read(),g=state.group(data,c.from),now=Date.now(),arg=String(c.q||'').trim(),parts=arg.split(/\s+/),sub=(parts[0]||'').toLowerCase()
+ let game=g.garticTournament
+ if(game?.status==='active'&&game.deadline<=now){await finish(c,c.from,game);game=state.group(state.read(),c.from).garticTournament;if(game?.status==='finished')return}
+ if(sub==='start'||sub==='iniciar'){
+  if(!c.isDono)return c.reply('Apenas o dono do BOT Paneleiro pode iniciar o Gartic.')
+  if(game?.status==='active')return c.reply('Já existe uma partida em andamento neste grupo.')
+  const ms=duration(parts[1]),prize=Number(parts[2]);if(!ms||!Number.isSafeInteger(prize)||prize<1||prize>1000000)return c.reply('Use: '+c.prefix+'gartic start 10m 5000\nTempo: 1m a 2h. Prêmio: 1 a 1.000.000 Aura.')
+  const items=loadBank();if(!items.length)return c.reply('Não encontrei desenhos disponíveis.')
+  game={id:randomUUID(),owner:id,status:'active',startedAt:now,deadline:now+ms,duration:ms,prize,scores:{},guessed:{},sudden:false,phase:0,lastIndex:g.drawLastIndex??-1,current:null}
+  g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'🎨 *GARTIC PANELEIRO COMEÇOU!*\n⏱️ Duração: '+parts[1]+'\n💰 Prêmio: '+prize.toLocaleString('pt-BR')+' '+currency(c.from)+' para o campeão.\n🏆 Cada desenho acertado vale 1 ponto!'});await nextDrawing(c,game);schedule(c,c.from,game);return
+ }
+ if(sub==='stop'||sub==='parar'||sub==='cancelar'){
+  if(!game||game.status!=='active')return c.reply('Não há partida ativa.')
+  if(game.owner!==id&&!c.isAdm&&!c.isDono)return c.reply('Só quem iniciou ou um administrador pode encerrar.')
+  const timer=timers.get(c.from);if(timer)clearTimeout(timer);timers.delete(c.from);game.status='cancelled';g.garticTournament=game;state.save(data);return c.reply('Partida cancelada. Nenhum prêmio foi pago.')
+ }
+ if(sub==='placar'||sub==='ranking'){if(!game)return c.reply('Ainda não houve partida neste grupo.');return c.reply('📊 *PLACAR DO GARTIC*\n'+board(game.scores)+'\n'+(game.status==='active'?'⏱️ '+Math.ceil((game.deadline-now)/1000)+'s restantes.':'Partida encerrada.'))}
+ if(!game||game.status!=='active')return c.reply('Não há partida ativa. Um administrador pode iniciar com:\n'+c.prefix+'gartic start 10m 5000')
+ if(game.current&&game.guessed?.[game.current.id])return c.reply('Esse desenho já foi acertado! O próximo está chegando.')
+ if(!arg)return c.reply('Envie seu palpite com '+c.prefix+'gartic sua resposta')
+ if(game.guessed?.[game.current.id])return
+ if((game.lastGuessAt?.[id]||0)+1200>now)return
+ game.lastGuessAt=game.lastGuessAt||{};game.lastGuessAt[id]=now
+ if(matches(game.current.index,arg)){game.guessed=game.guessed||{};game.guessed[game.current.id]=id;game.scores[id]=(game.scores[id]||0)+1;g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'✅ '+mention(id)+' acertou *'+loadBank()[game.current.index].answers[0]+'*! +1 ponto.\n📊 Placar: '+board(game.scores),mentions:[id]});if(Date.now()<game.deadline)return nextDrawing(c,game);return finish(c,c.from,game)}
+ g.garticTournament=game;state.save(data);return
+}
+module.exports={execute,bank,svg,matches,pick,loadBank}
