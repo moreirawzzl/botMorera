@@ -8,7 +8,8 @@ import {isFreshNotify,createGroupMetadataCache,connectionDecision,reconnectDelay
 test('somente notify recente é aceito',()=>{
  assert.equal(isFreshNotify('notify',940,1000,60),true);
  assert.equal(isFreshNotify('notify',939,1000,60),false);
- assert.equal(isFreshNotify('notify',1005,1000,60),true);\n assert.equal(isFreshNotify('notify',1006,1000,60),false);
+ assert.equal(isFreshNotify('notify',1005,1000,60),true);
+ assert.equal(isFreshNotify('notify',1006,1000,60),false);
  assert.equal(isFreshNotify('append',1000,1000,60),false);
  assert.equal(isFreshNotify('notify',undefined,1000,60),false);
 });
