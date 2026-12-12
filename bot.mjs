@@ -14,6 +14,7 @@ import {createInventoryGate} from './panel-inventory.mjs'
 import {createGroupParticipantsHandler} from './group-membership-events.mjs'
 import {isFreshNotify,suppressSignalKeyLogs} from './message-ingress.mjs'
 import {featureEnabled} from './feature-flags.mjs'
+import {createOutbox} from './outbox.mjs'
 import {createGroupMetadataCache,connectionDecision,reconnectDelay,createHealthStore,acquireInstanceLock} from './runtime-hardening.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
@@ -68,6 +69,11 @@ const RECONNECT_BASE_MS = configNumber('RECONNECT_BASE_MS',5000,1000)
 const RECONNECT_MAX_MS = Math.max(RECONNECT_BASE_MS,configNumber('RECONNECT_MAX_MS',300000,RECONNECT_BASE_MS))
 const RECONNECT_FAILURES_BEFORE_PAUSE = configNumber('RECONNECT_FAILURES_BEFORE_PAUSE',5,1)
 const RECONNECT_PAUSE_MS = configNumber('RECONNECT_PAUSE_MS',900000,60000)
+const OUTBOX_MIN_DELAY_MS=configNumber('OUTBOX_MIN_DELAY_MS',250,0)
+const OUTBOX_MAX_DELAY_MS=Math.max(OUTBOX_MIN_DELAY_MS,configNumber('OUTBOX_MAX_DELAY_MS',650,OUTBOX_MIN_DELAY_MS))
+const OUTBOX_CHAT_HOURLY_LIMIT=configNumber('OUTBOX_CHAT_HOURLY_LIMIT',120,1)
+const OUTBOX_CHAT_DAILY_LIMIT=configNumber('OUTBOX_CHAT_DAILY_LIMIT',500,1)
+const OUTBOX_RATE_PAUSE_MS=configNumber('OUTBOX_RATE_PAUSE_MS',900000,60000)
 // ==================================================
 
 const logger = pino({ level: 'silent' })
@@ -373,8 +379,8 @@ async function privateOwner(sock,key) {
 async function iniciar() {
   const { state, saveCreds } = cloudAuthEnabled ? (cloudState ||= await cloudAuth(Baileys)) : await useMultiFileAuthState(pastaSessao)
   const version=await latestWaWebVersion()
-  let sock
-  sock = makeWASocket({ auth: state, logger, markOnlineOnConnect:false, syncFullHistory:false, getMessage:async()=>undefined, cachedGroupMetadata:async jid=>groupMetadataCache.get(jid,()=>sock.groupMetadataOriginal(jid)), ...(version?{version}:{}) })
+  let sock,outbox
+  sock = makeWASocket({ auth: state, logger, markOnlineOnConnect:false, syncFullHistory:false, getMessage:async key=>outbox?.getMessage(key), cachedGroupMetadata:async jid=>groupMetadataCache.get(jid,()=>sock.groupMetadataOriginal(jid)), ...(version?{version}:{}) })
   sock.groupMetadataOriginal=sock.groupMetadata.bind(sock)
   sock.groupMetadata=jid=>groupMetadataCache.get(jid,()=>sock.groupMetadataOriginal(jid))
   let conectadoEm,closed=false,openedAt=0
@@ -382,13 +388,17 @@ async function iniciar() {
   sock.paneleiroQuotedMedia=createQuotedMediaCache({normalize:Baileys.normalizeMessageContent,soundOf:audioDaFigurinha})
   const sendOriginal = sock.sendMessage.bind(sock)
   const relayOriginal = sock.relayMessage.bind(sock)
-  // Keep both connections alive, but allow replies only from the session assigned to each group.
-  sock.sendMessage = async (jid, content, ...rest) => {
-    if(!responde(jid))throw Error('Sessao em silencio neste grupo')
-    if(Buffer.isBuffer(content?.sticker))content={...content,sticker:brandSticker(content.sticker)}
-    return sendOriginal(jid,content,...rest)
-  }
-  sock.relayMessage = (...args) => responde(args[0]) ? relayOriginal(...args) : Promise.reject(Error('Sessao em silencio neste grupo'))
+  // Every module and plugin uses this per-socket serialized outbox.
+  outbox=createOutbox({
+    sendMessage:sendOriginal,relayMessage:relayOriginal,canSend:responde,
+    transformContent:content=>Buffer.isBuffer(content?.sticker)?{...content,sticker:brandSticker(content.sticker)}:content,
+    limits:{minDelayMs:OUTBOX_MIN_DELAY_MS,maxDelayMs:OUTBOX_MAX_DELAY_MS,perChatHour:OUTBOX_CHAT_HOURLY_LIMIT,perChatDay:OUTBOX_CHAT_DAILY_LIMIT,pauseOn429Ms:OUTBOX_RATE_PAUSE_MS},
+    onPause:({until,status})=>console.warn('[Outbox] Rate-overlimit; envios pausados até '+new Date(until).toISOString()+' (status '+status+').')
+  })
+  sock.outbox=outbox
+  // Compatibility adapter: legacy modules still pass through the same queue.
+  sock.sendMessage=(jid,content,options)=>outbox.sendMessage(jid,content,options)
+  sock.relayMessage=(jid,message,options)=>outbox.relayMessage(jid,message,options)
   salvar()
 
   function enfileirar(chave, finishReaction) {
