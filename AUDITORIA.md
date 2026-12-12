@@ -134,3 +134,61 @@ Escopo: leitura estática do código versionado, com foco no runtime Baileys, su
 2. Fazer inventário exaustivo das chamadas de envio em todos os plugins e módulos antes de centralizá-las.
 3. Implementar em mudanças pequenas, preservando o fluxo/qualidade/limite de 10 s do `!figaudio` e o caminho do supervisor Astral.
 4. Testar em ambiente controlado antes de atualizar/reiniciar a instância de produção.
+
+
+## Atualização da Etapa 1 — branch hardening-anti-queda
+
+- O recebimento foi restringido a eventos `messages.upsert` do tipo `notify`, com timestamp obrigatório dentro de `IGNORE_OLDER_THAN_SEC` (padrão 60 s). Eventos `append` e `messaging-history.set` não entram no processador de comandos; o evento de histórico pode atualizar contatos, sem executar comandos nem enviar mensagens.
+- O socket desativa presença automática e sincronização completa do histórico. `getMessage` retorna `undefined`, pois o runtime auditado não mantém um armazenamento geral de mensagens para recuperação de payload citado; não foi inventado um histórico local.
+- Metadados de grupo passam por cache TTL compartilhado pelo método `sock.groupMetadata` (incluindo o uso em `paneleiro.mjs`) e pela opção `cachedGroupMetadata` do Baileys. Eventos de atualização/participantes invalidam a entrada correspondente.
+- Desconexões são registradas em `data/health.json`, com código, motivo e até dez eventos. Há decisões explícitas para loggedOut, connectionReplaced, badSession, multideviceMismatch e restartRequired, backoff com jitter e pausa após falhas consecutivas.
+- Uma trava local com PID impede segunda instância usando o diretório de dados. Sessões Cloud continuam também protegidas pelo lock distribuído já existente.
+- `.gitignore` ignora `data/` e `backups/`.
+
+**Validação:** o GitHub Actions executou a suíte em Windows e Ubuntu. Os seis testes novos da Etapa 1 passaram em ambos os sistemas. A suíte geral teve 1 falha preexistente e não relacionada em `test/paneleiro-novidades.test.cjs:50` (o teste acessa `draw.bank`, que não é exportado por `paneleiro-desenho.js`); os demais testes passaram: Windows 252 aprovados, 1 falha e 5 ignorados; Ubuntu 254 aprovados, 1 falha e 3 ignorados. A etapa não deve ser considerada integralmente verde até essa falha de baseline ser resolvida ou formalmente isolada. O FFmpeg não estava disponível nos runners, então os testes reais de mídia foram ignorados.
+
+
+## Agenda automática e preservação do encerramento do Gartic (12/12/2026)
+
+A agenda possui dois tipos de entrega distintos:
+
+- **Lembretes de texto (`.agendar`)**: o comando grava a conversa/JID de origem, horário de Brasília e texto. Quando vence, o bot envia o texto somente para a mesma conversa que solicitou o agendamento (grupo ou privado), e remove o item após a entrega confirmada.
+- **Evento interno `gartic-finish`**: o torneio Gartic agenda esse evento para o grupo que iniciou a partida e para o prazo da rodada/partida. Ao vencer, `finishScheduled` confere novamente ID, estado e deadline do jogo e publica o encerramento no grupo original: campeão, pontuação, prêmio e ranking final; se ninguém pontuou, publica o encerramento sem vencedor. O pagamento é creditado ao vencedor antes da mensagem final.
+
+`AGENDA_ENABLED=false` suspende apenas lembretes comuns e mantém os itens pendentes no arquivo, sem apagá-los. O evento interno `gartic-finish` é uma exceção deliberada: continua sendo executado mesmo com a agenda geral desligada, para não deixar torneios ativos sem encerramento nem prêmio. Outros tipos internos não são executados enquanto a flag estiver desligada até receberem uma exceção documentada e testada.
+
+
+## Etapa 2 — inventário de envios e centralização (12/12/2026)
+
+### Inventário estático
+
+A busca de referências `sendMessage` retornou 68 arquivos (incluindo testes e documentação); `relayMessage` retornou 5 arquivos. Os caminhos de runtime/plugin encontrados incluem:
+
+- Runtime e integrações: `bot.mjs`, `commercial.mjs`, `player-bridge.mjs`, `admin-direct-message.mjs`, `private-feedback.mjs`, `extras.mjs`, `paneleiro.mjs`, `command-reactions.mjs`, `call-guard.mjs`, `welcome-service.mjs`.
+- Módulos Hiyuki: `hiyuki/arquivos/js/foto.js`, `moderacao.js`, `chamada.js`, `feedbackDono.js`, `paneleiro-desenho.js`, `arquivosProdutivos.js`, `agenda.js`, `trucoPaulista.js`, `auraDesafios.js`, `musicas.js`, `velha.js`, `blackjack.js`.
+- Plugins admin: `admin.js`, `addaura.js`, `marcar.js`, `apagar.js`, `hidetag.js`, `tiraraura.js`, `addpontocorno.js`, `tirarpontocorno.js`, `promover.js`, `bemvindo.js`, `rebaixar.js`, `amigosecreto.js`.
+- Plugins dono: `addaura.js`, `tiraraura.js`, `distribuiraura.js`, `premium.js`.
+- Plugins de mídia: `tomp3.js`, `roubar.js`, `tt.js`.
+- Plugins de resenha/jogos: `ship.js`, `casal.js`, `rankaura.js`, `roubaraura.js`, `quemprovavel.js`, `corno.js`, `trucoPaulista.js`, `velha.js`, `blackjack.js`, `figfrase.js`, `menu.js`, `perfil.js`, `pergunta.js`, `tribunal.js`, `provavel.js`, `rankcorno.js`, `votarideia.js`, `colecaofig.js`.
+- Outros módulos/plugins: `statusgrupo.js` (relay), `chamada.js`, `agenda.js`, `welcome-service.mjs`.
+
+A busca também encontrou chamadas nos testes de `welcome`, `shared-db`, `commercial`, `private-feedback`, `command-reactions`, `admin-direct-message`, `corno-remove`, `moderation-calls`, `owner-command-plugins`, `amigosecreto`, `blackjack-split` e `paneleiro-novidades`; esses mocks não são transporte de produção. O arquivo de backup `velha.js.bak` também aparece na busca, mas não é carregado pelo runtime.
+
+### Política da outbox
+
+O socket recebe uma outbox única por instância. Os métodos públicos compatíveis `sock.sendMessage` e `sock.relayMessage` delegam para a mesma fila serial; o transporte nativo é capturado uma única vez na inicialização e passado à outbox. Isso permite que os módulos/plugins legados mantenham a assinatura Baileys, sem contornar a fila. O limite de sessão/grupo e a transformação de figurinhas de marca continuam aplicados no adaptador.
+
+- Concorrência: 1 envio por socket.
+- Intervalo: jitter de 250–650 ms entre envios, configurável.
+- Limites por JID: 120 envios/hora e 500/dia, configuráveis.
+- Rate-overlimit/HTTP 429: pausa global da fila por 15 min por padrão, ou pelo Retry-After válido.
+- Cache: até 500 mensagens enviadas, TTL 10 min, indexadas por JID + ID; o callback Baileys `getMessage` consulta esse cache.
+- A fila rejeita explicitamente mensagens quando o limite por conversa é excedido; não descarta silenciosamente.
+- A fila e o cache são em memória e reiniciam junto com o processo.
+
+**Preservação:** o Auto Sticker e `figaudio` continuam usando o mesmo fluxo de mídia e a fila central; o conteúdo do sticker ainda passa pela marca. A moderação e o atendimento continuam com os mesmos métodos/assinaturas, agora delegados ao adaptador. O `relayMessage` do caminho de figurinha sonora também passa pela outbox.
+
+**Limite da verificação estática:** os módulos ainda chamam a API compatível `sock.sendMessage`/ `sock.relayMessage`; em runtime esses métodos são adaptadores da outbox, não transportes nativos. O teste estático deve proteger o ponto único de captura/chamada do transporte nativo e a configuração de `getMessage`. Para uma futura migração de cada plugin para uma API explícita `sock.outbox.sendMessage`, será necessário ajustar os mocks dos testes de unidade junto com os chamadores.
+
+
+Inventário completo de referências a `sendMessage`/`relayMessage` e categorias de envio: [`docs/INVENTARIO-ENVIOS.md`](./docs/INVENTARIO-ENVIOS.md).

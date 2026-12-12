@@ -47,11 +47,18 @@ test('unknown answer does not eliminate candidates, and does not repeat question
  people.next(game);const key=game.question,len=game.candidates.length
  people.answer(game,'nao sei');assert.equal(game.candidates.length,len);assert.notEqual(game.question,key)
 })
-test('drawing accepts accent and hyphen variations, rejects guesses that contain only part of answer',()=>{
- const i=draw.bank.findIndex(x=>x.answers.includes('guarda chuva'))
- assert.ok(draw.matches(i,'GUARDA-CHUVA'));assert.ok(!draw.matches(i,'chuva'))
- assert.ok(draw.matches(draw.bank.findIndex(x=>x.answers.includes('oculos')),'ÓCULOS'))
- for(let i=0;i<draw.bank.length;i++){assert.notEqual(draw.pick(i,()=>0),i);assert.match(draw.svg(i),/^<svg /)}
+test('drawing normalizes accents and hyphens and rejects partial guesses',()=>{
+ // The real drawing manifest is installed separately and is not a source-code export.
+ // Use an isolated fixture so this unit test does not depend on a downloaded dataset.
+ const bank=[
+  {answers:['guarda chuva'],hint:'objeto',art:'<path d="M 1 1 L 2 2"/>'},
+  {answers:['oculos'],hint:'acessorio',art:'<path d="M 3 3 L 4 4"/>'}
+ ]
+ assert.ok(draw.matches(0,'GUARDA-CHUVA',bank))
+ assert.ok(!draw.matches(0,'chuva',bank))
+ assert.ok(draw.matches(1,'ÓCULOS',bank))
+ assert.equal(draw.pick(0,bank,()=>0),1)
+ assert.match(draw.svg(0,bank),/^<svg /)
 })
 test('shared database protects all mutating commands',()=>{
  for(const cmd of ['adivinhepersonagem','desenho','adotarpet','meupet','alimentarpet','aguapet','banhopet','brincarpet','hidetag'])assert.ok(shared.sharedCommand(cmd,'cmds-aleatorios'),cmd)

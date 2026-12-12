@@ -1,6 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
+const {featureEnabled,shouldDeliverAgendaItem}=require('../../../feature-flags.mjs')
 const arquivo = path.join(__dirname, '../../database/agenda.json')
 const handlers = new Map()
 function registrarTipo(tipo, handler) { if (typeof tipo !== 'string' || typeof handler !== 'function') throw new TypeError('Agendamento inválido'); handlers.set(tipo, handler) }
@@ -39,6 +40,7 @@ async function entregar(sock) {
   try {
     for (const [id, item] of Object.entries(ler())) {
       if (item.instante > Date.now()) continue
+      if (!shouldDeliverAgendaItem(item,featureEnabled('AGENDA_ENABLED'))) continue
       try {
         if (item.tipo) {
           const handler=handlers.get(item.tipo)

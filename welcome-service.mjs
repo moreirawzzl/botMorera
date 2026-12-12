@@ -3,6 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
+import {featureEnabled} from './feature-flags.mjs';
 const defaults={welcome:false,goodbye:false,welcomeText:'',goodbyeText:''};
 const base=process.env.BOT_PANEL_URL||'',secret=process.env.BOT_BRIDGE_SECRET||'';
 const moderation=createRequire(import.meta.url)('./hiyuki/arquivos/js/moderacao.js');
@@ -23,10 +24,32 @@ export function createWelcomeStore({dir=fileURLToPath(new URL('./hiyuki/arquivos
  const pick=v=>Object.fromEntries(Object.keys(defaults).filter(k=>typeof v?.[k]===typeof defaults[k]).map(k=>[k,v[k]]));
  const valid=jid=>{if(!/^\d+(?:-\d+)?@g\.us$/.test(jid))throw Error('Grupo inválido.')};
  return {
- async get(jid){valid(jid);const cached=local(jid);if(!remote)return cached;try{return {...cached,...pick(await remote(jid))}}catch(error){console.error('Boas-vindas: painel indisponível; usando configuração local:',error?.message||error);return cached}},
- async patch(jid,patch){valid(jid);if(!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)||typeof patch[k]!==typeof defaults[k]||(typeof patch[k]==='string'&&(patch[k].length>400||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(patch[k])))))throw Error('Configuração de boas-vindas inválida.');
- if(remote)return {...local(jid),...pick(await remote(jid,patch))};
- const all=read('welcome-settings.json',{});all[jid]={...local(jid),...patch};fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'welcome-settings.json'),tmp=file+'.'+randomUUID()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(all,null,2));fs.renameSync(tmp,file);return all[jid];
+ async get(jid){
+ valid(jid);
+ const cached=local(jid),all=read('welcome-settings.json',{}),explicit=pick(all[jid]||{});
+ if(!remote)return {...cached,...explicit};
+ try{
+  // Panel values provide defaults; explicit WhatsApp commands survive stale panel snapshots.
+  return {...cached,...pick(await remote(jid)),...explicit};
+ }catch(error){
+  console.error('Boas-vindas: painel indisponível; usando configuração local:',error?.message||error);
+  return {...cached,...explicit};
+ }
+ },
+ async patch(jid,patch){
+ valid(jid);
+ if(!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)||typeof patch[k]!==typeof defaults[k]||(typeof patch[k]==='string'&&(patch[k].length>400||Array.from(patch[k]).some(ch=>(ch.charCodeAt(0)<32&&![9,10,13].includes(ch.charCodeAt(0)))||ch.charCodeAt(0)===127)))))throw Error('Configuração de boas-vindas inválida.');
+ // Persist before contacting the panel so a network failure cannot lose the command.
+ const all=read('welcome-settings.json',{});
+ all[jid]={...pick(all[jid]||{}),...patch};
+ fs.mkdirSync(dir,{recursive:true});
+ const file=path.join(dir,'welcome-settings.json'),tmp=file+'.'+randomUUID()+'.tmp';
+ fs.writeFileSync(tmp,JSON.stringify(all,null,2));
+ fs.renameSync(tmp,file);
+ const saved={...local(jid),...pick(all[jid])};
+ if(!remote)return saved;
+ try{return {...saved,...pick(await remote(jid,patch)),...pick(all[jid])}}
+ catch(error){console.error('Boas-vindas: não foi possível sincronizar com o painel; configuração local preservada:',error?.message||error);return saved}
  }
  };
 }
@@ -61,10 +84,12 @@ export async function deliverWelcome(sock,event,store=welcomeStore,prefix='.',op
  const {id,action,participants}=event||{};
  if(!['add','remove'].includes(action)||!Array.isArray(participants)||!participants.length||!id?.endsWith('@g.us'))return 0;
  const settings=await store.get(id),add=action==='add';
+ const joinRulesEnabled=options.joinRulesEnabled??featureEnabled('JOIN_RULES_ENABLED');
  if(!add&&!settings.goodbye)return 0;
+ if(add&&!settings.welcome&&!joinRulesEnabled)return 0;
  const template=add?(settings.welcome?(settings.welcomeText||'Bem-vindo(a) ao grupo!'):'Confira as regras vigentes para participar do grupo.'):(settings.goodbyeText||'Saiu do grupo.');
  const ids=[...new Set(participants.map(memberJid).filter(Boolean))];let sent=0;
- for(const jid of ids){try{const message=await welcomeMessage(sock,id,jid,template,{includeCommands:add&&settings.welcome,prefix});if(add)message.text+='\n\n'+currentRules(id,prefix,options.brand,options.rules,options.status);await sock.sendMessage(id,message);sent++}catch(e){console.error('Boas-vindas: falha ao enviar mensagem:',e.message)}}
+ for(const jid of ids){try{const message=await welcomeMessage(sock,id,jid,template,{includeCommands:add&&settings.welcome,prefix});if(add&&joinRulesEnabled)message.text+='\n\n'+currentRules(id,prefix,options.brand,options.rules,options.status);await sock.sendMessage(id,message);sent++}catch(e){console.error('Boas-vindas: falha ao enviar mensagem:',e.message)}}
  return sent;
 }
 

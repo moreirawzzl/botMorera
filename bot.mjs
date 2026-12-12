@@ -12,7 +12,10 @@ import {handleCalls} from './call-guard.mjs'
 import {brandSticker} from './sticker-brand.mjs'
 import {createInventoryGate} from './panel-inventory.mjs'
 import {createGroupParticipantsHandler} from './group-membership-events.mjs'
-import {isLiveMessage,suppressSignalKeyLogs} from './message-ingress.mjs'
+import {isFreshNotify,suppressSignalKeyLogs} from './message-ingress.mjs'
+import {featureEnabled} from './feature-flags.mjs'
+import {createOutbox} from './outbox.mjs'
+import {createGroupMetadataCache,connectionDecision,reconnectDelay,createHealthStore,acquireInstanceLock} from './runtime-hardening.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
 import autoSticker from './hiyuki/arquivos/js/autosticker.js'
@@ -57,11 +60,31 @@ const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = Bailey
 const DURACAO_MAXIMA = 10               // segundos de video/audio aproveitados
 const LIMITE_FIGURINHA = 900 * 1024     // bytes (o WhatsApp aceita ate ~1 MB)
 const AUTO_STICKER_MAX_INPUT_BYTES = 32 * 1024 * 1024
+const configNumber=(name,fallback,min)=>{const value=Number(process.env[name]);return Number.isFinite(value)?Math.max(min,value):fallback}
+const IGNORE_OLDER_THAN_SEC = configNumber('IGNORE_OLDER_THAN_SEC',60,1)
+const PRIVATE_NOTICE_ENABLED=featureEnabled('PRIVATE_NOTICE_ENABLED')
+const AUTOSTICKER_ENABLED=featureEnabled('AUTOSTICKER_ENABLED')
+const AI_ENABLED=featureEnabled('AI_ENABLED')
+const RECONNECT_BASE_MS = configNumber('RECONNECT_BASE_MS',5000,1000)
+const RECONNECT_MAX_MS = Math.max(RECONNECT_BASE_MS,configNumber('RECONNECT_MAX_MS',300000,RECONNECT_BASE_MS))
+const RECONNECT_FAILURES_BEFORE_PAUSE = configNumber('RECONNECT_FAILURES_BEFORE_PAUSE',5,1)
+const RECONNECT_PAUSE_MS = configNumber('RECONNECT_PAUSE_MS',900000,60000)
+const OUTBOX_MIN_DELAY_MS=configNumber('OUTBOX_MIN_DELAY_MS',250,0)
+const OUTBOX_MAX_DELAY_MS=Math.max(OUTBOX_MIN_DELAY_MS,configNumber('OUTBOX_MAX_DELAY_MS',650,OUTBOX_MIN_DELAY_MS))
+const OUTBOX_CHAT_HOURLY_LIMIT=configNumber('OUTBOX_CHAT_HOURLY_LIMIT',120,1)
+const OUTBOX_CHAT_DAILY_LIMIT=configNumber('OUTBOX_CHAT_DAILY_LIMIT',500,1)
+const OUTBOX_RATE_PAUSE_MS=configNumber('OUTBOX_RATE_PAUSE_MS',900000,60000)
 // ==================================================
 
 const logger = pino({ level: 'silent' })
 const pastaAuth = fileURLToPath(new URL('./auth/', import.meta.url))
 fs.mkdirSync(pastaAuth, { recursive: true })
+const dataDir = path.join(path.dirname(pastaAuth), 'data')
+const healthStore = createHealthStore(path.join(dataDir, 'health.json'))
+let instanceLock
+try { instanceLock = acquireInstanceLock(path.join(dataDir, 'session.lock')) }
+catch (error) { console.error('[Segurança] Inicialização bloqueada:', error.message); process.exit(1) }
+process.once('exit', () => instanceLock?.release())
 const seletorSessao = path.join(pastaAuth, 'sessao-ativa.txt')
 const nomeSalvo = fs.existsSync(seletorSessao) ? fs.readFileSync(seletorSessao, 'utf8').trim() : ''
 const pedidoPareamento = path.join(pastaAuth, 'parear.txt')
@@ -325,7 +348,8 @@ async function processarVideo(sock, m, jid, vigente, solicitacao, link, start = 
   }
 }
 
-let reconnect405=0,reconnectFailures=0,reconnectTimer,waWebVersion,waWebVersionAt=0,waWebVersionPending
+let reconnect405=0,reconnectFailures=0,restartRequiredAttempts=0,reconnectTimer,waWebVersion,waWebVersionAt=0,waWebVersionPending
+const groupMetadataCache=createGroupMetadataCache({ttlMs:configNumber('GROUP_METADATA_CACHE_TTL_MS',300000,1000),maxEntries:configNumber('GROUP_METADATA_CACHE_MAX',500,50)})
 async function latestWaWebVersion(force=false){
  if(force)waWebVersionAt=0
  if(waWebVersion&&Date.now()-waWebVersionAt<30*60*1000)return waWebVersion
@@ -345,7 +369,7 @@ async function latestWaWebVersion(force=false){
 let cloudState;
 function scheduleReconnect(delay){
  if(reconnectTimer)return
- reconnectTimer=setTimeout(()=>{reconnectTimer=undefined;if(!ativo)iniciar().catch(()=>{console.error('Falha ao reconectar');process.exit(1)})},delay)
+ reconnectTimer=setTimeout(()=>{reconnectTimer=undefined;if(!ativo)iniciar().catch(error=>{console.error('Falha ao recriar conexão:',error.message);if(!ativo)scheduleReconnect(RECONNECT_BASE_MS)})},delay)
 }
 async function privateOwner(sock,key) {
   if(key.fromMe && !souEu(sock,key.remoteJid) && !souEu(sock,key.remoteJidAlt))return false
@@ -355,19 +379,26 @@ async function privateOwner(sock,key) {
 async function iniciar() {
   const { state, saveCreds } = cloudAuthEnabled ? (cloudState ||= await cloudAuth(Baileys)) : await useMultiFileAuthState(pastaSessao)
   const version=await latestWaWebVersion()
-  const sock = makeWASocket({ auth: state, logger, ...(version?{version}:{}) })
+  let sock,outbox
+  sock = makeWASocket({ auth: state, logger, markOnlineOnConnect:false, syncFullHistory:false, getMessage:async key=>outbox?.getMessage(key), cachedGroupMetadata:async jid=>groupMetadataCache.get(jid,()=>sock.groupMetadataOriginal(jid)), ...(version?{version}:{}) })
+  sock.groupMetadataOriginal=sock.groupMetadata.bind(sock)
+  sock.groupMetadata=jid=>groupMetadataCache.get(jid,()=>sock.groupMetadataOriginal(jid))
   let conectadoEm,closed=false,openedAt=0
   sock.paneleiroInventory=()=>manualInventory(sock)
   sock.paneleiroQuotedMedia=createQuotedMediaCache({normalize:Baileys.normalizeMessageContent,soundOf:audioDaFigurinha})
   const sendOriginal = sock.sendMessage.bind(sock)
   const relayOriginal = sock.relayMessage.bind(sock)
-  // Keep both connections alive, but allow replies only from the session assigned to each group.
-  sock.sendMessage = async (jid, content, ...rest) => {
-    if(!responde(jid))throw Error('Sessao em silencio neste grupo')
-    if(Buffer.isBuffer(content?.sticker))content={...content,sticker:brandSticker(content.sticker)}
-    return sendOriginal(jid,content,...rest)
-  }
-  sock.relayMessage = (...args) => responde(args[0]) ? relayOriginal(...args) : Promise.reject(Error('Sessao em silencio neste grupo'))
+  // Every module and plugin uses this per-socket serialized outbox.
+  outbox=createOutbox({
+    sendMessage:sendOriginal,relayMessage:relayOriginal,canSend:responde,
+    transformContent:content=>Buffer.isBuffer(content?.sticker)?{...content,sticker:brandSticker(content.sticker)}:content,
+    limits:{minDelayMs:OUTBOX_MIN_DELAY_MS,maxDelayMs:OUTBOX_MAX_DELAY_MS,perChatHour:OUTBOX_CHAT_HOURLY_LIMIT,perChatDay:OUTBOX_CHAT_DAILY_LIMIT,pauseOn429Ms:OUTBOX_RATE_PAUSE_MS},
+    onPause:({until,status})=>console.warn('[Outbox] Rate-overlimit; envios pausados até '+new Date(until).toISOString()+' (status '+status+').')
+  })
+  sock.outbox=outbox
+  // Compatibility adapter: legacy modules still pass through the same queue.
+  sock.sendMessage=(jid,content,options)=>outbox.sendMessage(jid,content,options)
+  sock.relayMessage=(jid,message,options)=>outbox.relayMessage(jid,message,options)
   salvar()
 
   function enfileirar(chave, finishReaction) {
@@ -453,20 +484,28 @@ async function iniciar() {
       if(openedAt&&Date.now()-openedAt>=10*60*1000)reconnectFailures=0
       if (ativo === sock){ativo=undefined;panelSession=null;panelVerified=false;panelConnection='offline';panelStatus();}
       const code = lastDisconnect?.error?.output?.statusCode
-      console.log('Conexao encerrada. Codigo:', code ?? 'desconhecido')
-      if (code === DisconnectReason.connectionReplaced) {
-        console.log('Outra conexao assumiu esta sessao. Feche a outra instancia antes de reiniciar.')
-      } else if (code === DisconnectReason.loggedOut) {
-        console.log('Sessao encerrada no celular. Inicie com --parear para conectar novamente.')
+      const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'motivo desconhecido'
+      healthStore.recordDisconnect({code,reason})
+      console.log('Conexao encerrada. Codigo:', code ?? 'desconhecido', 'Motivo:', String(reason).slice(0,300))
+      const decision=connectionDecision(code,DisconnectReason)
+      if (decision === 'stop-replaced') {
+        console.error('Outra conexao assumiu esta sessao. Feche a outra instancia antes de reiniciar.')
+      } else if (decision === 'stop-logged-out') {
+        console.error('Sessao encerrada no celular. Inicie com --parear para conectar novamente.')
+      } else if (decision === 'stop-bad-session' || decision === 'stop-md-mismatch') {
+        console.error('Sessão inválida/incompatível; reconexão automática bloqueada para evitar ciclo de falhas.')
+      } else if (decision === 'restart') {
+        if(restartRequiredAttempts++===0){console.warn('Baileys solicitou restartRequired; recriando o socket uma única vez.');scheduleReconnect(0)}
+        else console.error('restartRequired repetido; parei para exigir intervenção humana.')
       } else {
-        if(code===405){
-          if(reconnect405===0){
-            reconnect405=1;waWebVersionAt=0
-            console.log('Falha 405 no handshake. Vou atualizar a versão do WhatsApp Web e tentar mais uma vez.')
-            scheduleReconnect(5000)
-          }else console.error('O WhatsApp repetiu o erro 405. Parei as tentativas para evitar o loop; reinicie o bot para tentar de novo.')
-        }else {
-          const delay=Math.min(5*60*1000,15000*2**Math.min(reconnectFailures++,5))
+        if(code===405&&reconnect405===0){reconnect405=1;waWebVersionAt=0;console.warn('Falha 405 no handshake; atualizando a versão do WhatsApp Web antes de uma nova tentativa.');}
+        reconnectFailures++
+        if(reconnectFailures>=RECONNECT_FAILURES_BEFORE_PAUSE){
+          console.error('Muitas falhas consecutivas; pausa de segurança por '+Math.round(RECONNECT_PAUSE_MS/60000)+' min.')
+          reconnectFailures=0
+          scheduleReconnect(RECONNECT_PAUSE_MS)
+        }else{
+          const delay=reconnectDelay(reconnectFailures,{baseMs:RECONNECT_BASE_MS,maxMs:RECONNECT_MAX_MS})
           console.log('Reconexão em '+Math.round(delay/1000)+' segundos.')
           scheduleReconnect(delay)
         }
@@ -479,6 +518,7 @@ async function iniciar() {
   // Persistent acknowledgement for every accepted live command.
   const reactCommand=(m,command)=>startCommandReaction(sock,m,command)
   async function receber(messages, historico, eventType) {
+    if(historico || eventType!=='notify'){debugMessage('lote ignorado',`tipo=${eventType} historico=${historico}`);return;}
     debugMessage('lote recebido',`quantidade=${messages.length} tipo=${eventType} historico=${historico}`);
     for (const m of messages) {
       try {
@@ -491,14 +531,13 @@ async function iniciar() {
       rememberName(m)
       const horario = Number(m.messageTimestamp)
       const agora = Math.floor(Date.now() / 1000)
-      const timestampRecente = Number.isFinite(horario) && horario >= agora - 45 && horario <= agora + 5
-      // Baileys 'notify' is the live-delivery event. Do not discard it because
-      // the WhatsApp timestamp is missing, delayed, or slightly out of sync.
-      const notifyAtual = eventType === 'notify' || (eventType !== 'notify' && timestampRecente && Number.isFinite(conectadoEm) && horario > conectadoEm)
-      const aoVivo=!historico&&notifyAtual&&isLiveMessage(eventType,horario,conectadoEm,agora)
-      if (historico && !(horario >= registro.desde) && !ia.enabled(m.key.remoteJid)) {debugMessage('ignorada','mensagem antiga do histórico');continue}
-      if(!aoVivo&&!historico){debugMessage('ignorada',`não é mensagem ao vivo; tipo=${eventType} timestamp=${horario} conectadoEm=${conectadoEm}`);continue;}
-      if(aoVivo&&eventType==='append')debugMessage('append recente aceito como mensagem ao vivo');
+      const timestampRecente = isFreshNotify(eventType,horario,agora,IGNORE_OLDER_THAN_SEC)
+      if(eventType==='notify'&&Number.isFinite(horario)&&horario<agora-IGNORE_OLDER_THAN_SEC){
+        healthStore.recordOldMessageDiscard({timestamp:horario,nowSeconds:agora,maxAgeSeconds:IGNORE_OLDER_THAN_SEC})
+        console.warn('[MSG] Mensagem antiga descartada:',{jid:rawJid,ageSeconds:agora-horario,limitSeconds:IGNORE_OLDER_THAN_SEC})
+      }
+      const aoVivo=!historico&&timestampRecente
+      if(!aoVivo){debugMessage('ignorada',`somente notify recente é processado; tipo=${eventType} timestamp=${horario}`);continue;}
       const conteudo = Baileys.normalizeMessageContent
         ? Baileys.normalizeMessageContent(m.message)
         : m.message
@@ -520,7 +559,7 @@ async function iniciar() {
         const activeConversation=name===''&&atendimento.hasActive(jid)
         if(!owner&&!publicPrivateCommand(name)&&!activeConversation){
           const now=Date.now(),key=jid+'/'+m.key.id
-          if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
+          if(PRIVATE_NOTICE_ENABLED&&!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
             recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value)
             privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value)
             try{await sock.sendMessage(jid,{text:'No privado você pode usar '+['feedback','sugestao','rastreio','vincular'].map(cmd=>prefix+cmd).join(', ')+'. Grupo oficial: '+GROUP_URL},{quoted:m})}catch{privateNotices.delete(jid)}
@@ -544,9 +583,9 @@ async function iniciar() {
         continue
       }
       const named = aoVivo && !historico && !restricted && !m.key.fromMe && !comando.startsWith(prefixo(jid))
-        ? namedRequest(comando, ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo})), ia.enabled(jid)) : null
+        ? namedRequest(comando, AI_ENABLED&&ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo})), AI_ENABLED&&ia.enabled(jid)) : null
       if (named) comando = prefixo(jid)+named.command+' '+named.args
-      if (!restricted && ia.enabled(jid) && !panelDenied(jid) && !m.key.fromMe &&
+      if (AI_ENABLED && !restricted && ia.enabled(jid) && !panelDenied(jid) && !m.key.fromMe &&
           comando && !comando.startsWith(prefixo(jid)) && (m.message.conversation || m.message.extendedTextMessage?.text) &&
           !m.message.extendedTextMessage?.contextInfo?.expiration) {
         try { ia.recordGroup(jid,m.key.id,horario*1000,m.pushName,comando) }
@@ -558,7 +597,7 @@ async function iniciar() {
         continue
       }
       // Auto Sticker: only new ordinary group media, bounded queue and no bot loops.
-      if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&autoSticker.enabled(jid)){
+      if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&AUTOSTICKER_ENABLED&&autoSticker.enabled(jid)){
         const item=conteudo?.imageMessage||conteudo?.videoMessage;
         const key=jid+'/'+m.key.id;
         if(item&&!item.viewOnce&&!m.message.viewOnceMessage&&!m.message.viewOnceMessageV2&&!m.message.viewOnceMessageV2Extension&&(!conteudo.videoMessage||Number(item.seconds)>0)&&Number(item.fileLength||0)<=(conteudo.videoMessage?AUTO_STICKER_MAX_INPUT_BYTES:8*1024*1024)&&!autoSeen.has(key)&&autoPending<3&&Date.now()-(autoCooldown.get(jid)||0)>=4000){
@@ -566,7 +605,7 @@ async function iniciar() {
           autoCooldown.set(jid,Date.now());if(autoCooldown.size>4096)autoCooldown.delete(autoCooldown.keys().next().value);
           autoPending++;
           fila=fila.catch(()=>{}).then(async()=>{
-            if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donosJid)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
+            if(!AUTOSTICKER_ENABLED||ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donosJid)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
             const finishReaction=reactCommand(m,'autosticker');
             try {
               if (conteudo.videoMessage) {
@@ -692,10 +731,10 @@ async function iniciar() {
       }catch(e){console.error('[MSG] Erro ao processar mensagem:',e);}
     }
   }
-  sock.ev.on('messages.upsert', ({ messages=[], type }) => {debugMessage('upsert recebido',`tipo=${type} quantidade=${messages.length}`);receber(messages, false, type).catch(e => console.error('[MSG] Falha no processador de mensagens:',e));})
-  sock.ev.on('messaging-history.set', ({ messages=[], contacts }) => { debugMessage('histórico recebido',`quantidade=${messages.length}`);rememberContacts(contacts); receber(messages, true, 'history').catch(e => console.error('[MSG] Falha ao processar histórico:',e)); })
+  sock.ev.on('messages.upsert', ({ messages=[], type }) => {debugMessage('upsert recebido',`tipo=${type} quantidade=${messages.length}`);if(type!=='notify')return;receber(messages, false, type).catch(e => console.error('[MSG] Falha no processador de mensagens:',e));})
+  sock.ev.on('messaging-history.set', ({ contacts }) => { debugMessage('histórico isolado','nenhuma mensagem do histórico será processada');rememberContacts(contacts); })
   sock.ev.on('call', calls=>{if(ativo===sock)void handleCalls(sock,calls,()=>ativo===sock).catch(()=>console.warn('Chamadas: falha ao processar evento.'))})
-  sock.ev.on('groups.update', updates=>{for(const group of updates||[])if(group.id)moderacao.invalidate(group.id)})
+  sock.ev.on('groups.update', updates=>{for(const group of updates||[])if(group.id){moderacao.invalidate(group.id);groupMetadataCache.invalidate(group.id)}})
   sock.ev.on('groups.upsert', groups=>{
     const own=[sock.user?.id,sock.user?.lid].filter(Boolean).map(Baileys.jidNormalizedUser);
     for(const g of groups||[])if(g?.id&&Array.isArray(g.participants)&&g.participants.some(p=>[p?.id,p?.jid,p?.lid,p?.phoneNumber].filter(Boolean).map(Baileys.jidNormalizedUser).some(id=>own.includes(id))))reportPresence(sock,g.id,true,g.subject||'')
@@ -710,7 +749,7 @@ async function iniciar() {
     reportPresence,requestExitFeedback,boasVindas,
     log:(label,error)=>console.error(label,error?.message)
   })
-  sock.ev.on('group-participants.update',evento=>handleParticipants(sock,evento))
+  sock.ev.on('group-participants.update',evento=>{if(evento?.id)groupMetadataCache.invalidate(evento.id);handleParticipants(sock,evento)})
 }
 
 if (!ffmpegDisponivel) {

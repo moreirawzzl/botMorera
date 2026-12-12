@@ -4,6 +4,7 @@ import {predictIntent,selectActions,weatherQuery} from './ia-intents.mjs';
 import {botKnowledge,directCommandHelp,groupCurrencyHelp} from './ia-knowledge.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import {featureEnabled} from './feature-flags.mjs';
 import {fileURLToPath} from 'node:url';
 
 const DEFAULT_FILE=fileURLToPath(new URL('./auth/ia-settings.json',import.meta.url));
@@ -121,7 +122,8 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  }
  let pending=0;
  const maxDaily=()=>{const n=Number(limit());return Number.isSafeInteger(n)&&n>=1&&n<=10000?n:100;};
- const enabled=g=>settings.groups.includes(g);
+ const globallyEnabled=()=>featureEnabled('AI_ENABLED');
+ const enabled=g=>globallyEnabled()&&settings.groups.includes(g);
  const generation=g=>generations.get(g)||0;
  const prune=()=>{const t=now();for(const [id,r] of replies)if(r.expires<=t)replies.delete(id);while(replies.size>MAX_REPLIES)replies.delete(replies.keys().next().value);for(const [id,at] of cooldown)if(t-at>TTL)cooldown.delete(id);while(cooldown.size>1024)cooldown.delete(cooldown.keys().next().value);};
  const restored=new Set();
@@ -259,6 +261,7 @@ export function createAI({file=DEFAULT_FILE,request=globalThis.fetch,now=Date.no
  if(!admin)return c.reply('Somente administradores podem alterar a IA do grupo.');
  if(op==='limpar'){clear(c.from);return c.reply('Memória das conversas da IA apagada neste grupo.');}
  const on=op==='on'||op==='ligar';
+ if(on&&!globallyEnabled())return c.reply('A IA está desligada globalmente (AI_ENABLED=false). O comando por grupo não pode reativá-la.');
  if(on){const status=await prepareModel({refresh:true});if(status!=='ready')return c.reply(modelMessage(status,c.isDono));}
  try{configure(c.from,on);}catch(e){return c.reply('Não consegui salvar a configuração da IA.');}
  if(!on)return c.reply('🔴 IA desativada neste grupo.');
