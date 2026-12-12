@@ -1,4 +1,5 @@
 const state=require('./paneleiro-novidades-state')
+const agenda=require('./agenda')
 const aura=require('./auraJogo')
 const fs=require('node:fs')
 const path=require('node:path')
@@ -70,7 +71,9 @@ async function payWinner(c,groupId,game,winner,points){
  if(winner){const result=addAura(groupId,winner,game.prize);if(result.error){await sendText(c,'🏁 *FIM DE JOGO!*\n'+board(game.scores)+'\nNão consegui pagar o prêmio: '+result.error);return}await c.columbina.sendMessage(groupId,{text:'🏆 *GARTIC ENCERRADO!*\n\n🥇 Campeão: '+mention(winner)+'\n⭐ Pontuação: '+points+' acerto(s)\n💰 Prêmio: +'+game.prize.toLocaleString('pt-BR')+' '+currency(groupId)+'\n\n*Ranking final*\n'+board(game.scores),mentions:[winner]});return}
  await sendText(c,'🏁 *GARTIC ENCERRADO!*\nNinguém pontuou nesta partida.')
 }
-function schedule(c,groupId,game){const old=timers.get(groupId);if(old)clearTimeout(old);const delay=Math.max(0,game.deadline-Date.now());const timer=setTimeout(async()=>{timers.delete(groupId);try{await finish(c,groupId,game)}catch(error){console.error('[GARTIC] Falha ao encerrar rodada:',error);try{await sendText(c,'⚠️ O tempo da rodada acabou, mas ocorreu um erro ao publicar o resultado. O administrador deve verificar os logs do bot.')}catch(sendError){console.error('[GARTIC] Falha ao avisar o grupo:',sendError)}}},delay);timer.unref?.();timers.set(groupId,timer)}
+function schedule(c,groupId,game){const old=timers.get(groupId);if(old)clearTimeout(old);timers.delete(groupId);agenda.agendarEvento({id:'gartic-'+game.id+'-'+(game.phase||0),from:groupId,instante:game.deadline,tipo:'gartic-finish',dados:{gameId:game.id}})}
+function cancelSchedule(game){if(game?.id)agenda.cancelarEvento('gartic-'+game.id+'-'+(game.phase||0))}
+async function finishScheduled(sock,groupId,gameId){const data=state.read(),game=state.group(data,groupId).garticTournament;if(!game||game.id!==gameId||game.status!=='active')return;const c={from:groupId,columbina:sock};return finish(c,groupId,game)}
 async function execute(c){
  if(!c.isGroup)return c.reply('O Gartic é jogado em grupos.')
  const id=await state.player(c);if(!id)return c.reply('Não consegui identificar seu jogador.')
@@ -88,7 +91,7 @@ async function execute(c){
  if(sub==='stop'||sub==='parar'||sub==='cancelar'){
   if(!game||game.status!=='active')return c.reply('Não há partida ativa.')
   if(game.owner!==id&&!c.isAdm&&!c.isDono)return c.reply('Só quem iniciou ou um administrador pode encerrar.')
-  const timer=timers.get(c.from);if(timer)clearTimeout(timer);timers.delete(c.from);game.status='cancelled';g.garticTournament=game;state.save(data);return c.reply('Partida cancelada. Nenhum prêmio foi pago.')
+  const timer=timers.get(c.from);if(timer)clearTimeout(timer);timers.delete(c.from);cancelSchedule(game);game.status='cancelled';g.garticTournament=game;state.save(data);return c.reply('Partida cancelada. Nenhum prêmio foi pago.')
  }
  if(sub==='placar'||sub==='ranking'){if(!game)return c.reply('Ainda não houve partida neste grupo.');return c.reply('📊 *PLACAR DO GARTIC*\n'+board(game.scores)+'\n'+(game.status==='active'?'⏱️ '+Math.ceil((game.deadline-now)/1000)+'s restantes.':'Partida encerrada.'))}
  if(!game||game.status!=='active')return c.reply('Não há partida ativa. Apenas o dono do bot pode iniciar com:\n'+c.prefix+'gartic start 10m 5000')
@@ -100,4 +103,4 @@ async function execute(c){
  if(matches(game.current.index,arg)){game.guessed=game.guessed||{};game.guessed[game.current.id]=id;game.scores[id]=(game.scores[id]||0)+1;g.garticTournament=game;state.save(data);const ack=c.columbina.sendMessage(c.from,{text:'✅ '+mention(id)+' acertou *'+getBank()[game.current.index].answers[0]+'*! +1 ponto.\n📊 Placar: '+board(game.scores),mentions:[id]});if(Date.now()<game.deadline){const next=nextDrawing(c,game);await Promise.all([ack,next]);return}await ack;return finish(c,c.from,game)}
  return
 }
-module.exports={execute,svg,matches,pick,loadBank}
+module.exports={execute,svg,matches,pick,loadBank,finishScheduled}
