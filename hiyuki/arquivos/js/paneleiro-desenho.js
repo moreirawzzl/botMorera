@@ -29,7 +29,7 @@ function loadBank(){
  try{
   const parsed=JSON.parse(fs.readFileSync(realFile,'utf8'))
   if(Array.isArray(parsed.drawings)){
-   const items=parsed.drawings.filter(x=>typeof x.word==='string'&&((typeof x.file==='string'&&fs.existsSync(path.resolve(__dirname,'../../..',x.file)))||Array.isArray(x.drawing))).map(x=>({answers:[x.word,...(Array.isArray(x.answers)?x.answers:[])],hint:x.category||x.source||'Desenho',file:typeof x.file==='string'?path.resolve(__dirname,'../../',x.file):null,drawing:Array.isArray(x.drawing)?x.drawing:null,source:x.source}))
+   const items=parsed.drawings.filter(x=>typeof x.word==='string'&&((typeof x.file==='string'&&fs.existsSync(path.resolve(__dirname,'../../..',x.file)))||Array.isArray(x.drawing))).map(x=>({answers:[x.word,...(Array.isArray(x.answers)?x.answers:[])],hint:x.category||x.source||'Desenho',file:typeof x.file==='string'?path.resolve(__dirname,'../../..',x.file):null,drawing:Array.isArray(x.drawing)?x.drawing:null,source:x.source}))
    if(items.length)return items
   }
  }catch{}
