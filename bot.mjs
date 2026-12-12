@@ -633,7 +633,7 @@ async function iniciar() {
         debugMessage('resposta direta à IA');
         const finishReaction=reactCommand(m,'ia');
         const start=Date.now();let failed=false;
-        try{await comandoBase(sock,{...m,message:conteudo},prefixo(jid)+'ia '+comando,limparPedidos,false,true);}
+        try{await comandoBase(sock,{...m,message:conteudo},prefixo(jid)+'ia '+comando,limparPedidos,false,true);if(jid.endsWith('@g.us'))await sock.sendMessage(jid,{text:'📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL},{quoted:m}).catch(e=>console.error('[Comunidade] Falha ao enviar convite:',e.message));}
         catch(e){failed=true;console.error('IA:',e.message);}
         finally{void finishReaction(failed);recordOperation('ia',Date.now()-start,failed);if(ativo===sock)panelSend({type:'panel-command',jid,ms:Date.now()-start,heavy:false});}
         continue;
@@ -676,6 +676,7 @@ async function iniciar() {
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
       console.log('Comando '+prefix+'figaudio recebido.')
+      if(emGrupo)await sock.sendMessage(jid,{text:'📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL},{quoted:m}).catch(e=>console.error('[Comunidade] Falha ao enviar convite:',e.message));
       if(emGrupo&&aoVivo&&ativo===sock)panelSend({type:'panel-command',jid,ms:0,heavy:true});
 
       let video = m
