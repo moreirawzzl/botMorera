@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {featureEnabled} from './feature-flags.mjs';
+import {GROUP_URL} from './sticker-brand.mjs';
 const defaults={welcome:false,goodbye:false,welcomeText:'',goodbyeText:''};
 const base=process.env.BOT_PANEL_URL||'',secret=process.env.BOT_BRIDGE_SECRET||'';
 const moderation=createRequire(import.meta.url)('./hiyuki/arquivos/js/moderacao.js');
@@ -77,7 +78,7 @@ export async function welcomeMessage(sock,group,member,template,{includeCommands
  if(/\{grupo\}/i.test(template))try{groupName=String((await sock.groupMetadata(group)).subject||'este grupo').slice(0,100)}catch{}
  const text=template.replace(/\{nome\}/gi,()=>mention).replace(/\{grupo\}/gi,()=>groupName);
  const entry=/\{nome\}/i.test(template)?text:mention+' '+text;
- const footer=includeCommands?'\n\n📋 *'+prefix+'menu* — veja todos os comandos.\n🎨 *'+prefix+'figaudio* — transforme vídeos em figurinhas com som.':'';
+ const footer=(includeCommands?'\n\n📋 *'+prefix+'menu* — veja todos os comandos.\n🎨 *'+prefix+'figaudio* — transforme vídeos em figurinhas com som.':'')+'\n\n📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL;
  return {text:entry+footer,mentions:[jid]};
 }
 export async function deliverWelcome(sock,event,store=welcomeStore,prefix='.',options={}){
