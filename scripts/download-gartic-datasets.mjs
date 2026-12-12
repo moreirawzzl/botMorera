@@ -12,7 +12,7 @@ const out=path.join(root,'hiyuki','database','gartic-real')
 const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'paneleiro-gartic-'))
 await fs.mkdir(out,{recursive:true})
 const manifest=[]
-const categories=['airplane','apple','backpack','banana','basketball','bear','bee','bicycle','bird','book','bread','bridge','bus','butterfly','cake','camera','car','cat','cactus','chair','clock','cloud','computer','dog','dolphin','door','dragon','duck','elephant','eye','fish','flower','frog','guitar','hamburger','hat','house','ice cream','key','laptop','lion','moon','motorbike','mountain','mouse','mushroom','octopus','owl','panda','pizza','rabbit','rainbow','snake','star','sun','tree','umbrella','watermelon','whale','zebra']
+const pt={'airplane':'avião','apple':'maçã','backpack':'mochila','banana':'banana','basketball':'basquete','bear':'urso','bee':'abelha','bicycle':'bicicleta','bird':'pássaro','book':'livro','bread':'pão','bridge':'ponte','bus':'ônibus','butterfly':'borboleta','cake':'bolo','camera':'câmera','car':'carro','cat':'gato','cactus':'cacto','chair':'cadeira','clock':'relógio','cloud':'nuvem','computer':'computador','dog':'cachorro','dolphin':'golfinho','door':'porta','dragon':'dragão','duck':'pato','elephant':'elefante','eye':'olho','fish':'peixe','flower':'flor','frog':'sapo','guitar':'violão','hamburger':'hambúrguer','hat':'chapéu','house':'casa','ice cream':'sorvete','key':'chave','laptop':'notebook','lion':'leão','moon':'lua','motorbike':'moto','mountain':'montanha','mouse':'rato','mushroom':'cogumelo','octopus':'polvo','owl':'coruja','panda':'panda','pizza':'pizza','rabbit':'coelho','rainbow':'arco-íris','snake':'cobra','star':'estrela','sun':'sol','tree':'árvore','umbrella':'guarda-chuva','watermelon':'melancia','whale':'baleia','zebra':'zebra'}\nconst categories=['airplane','apple','backpack','banana','basketball','bear','bee','bicycle','bird','book','bread','bridge','bus','butterfly','cake','camera','car','cat','cactus','chair','clock','cloud','computer','dog','dolphin','door','dragon','duck','elephant','eye','fish','flower','frog','guitar','hamburger','hat','house','ice cream','key','laptop','lion','moon','motorbike','mountain','mouse','mushroom','octopus','owl','panda','pizza','rabbit','rainbow','snake','star','sun','tree','umbrella','watermelon','whale','zebra']
 const slug=s=>s.replaceAll(' ','%20')
 const safe=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
 async function download(url){const r=await fetch(url,{headers:{'user-agent':'BOT-Paneleiro-dataset-installer'}});if(!r.ok)throw new Error('HTTP '+r.status+' ao baixar '+url);return Buffer.from(await r.arrayBuffer())}
@@ -36,7 +36,7 @@ try{
    for(const line of body.split('\n')){if(!line)continue;try{const row=JSON.parse(line);if(row.recognized&&Array.isArray(row.drawing)){rows.push(row)}}catch{}}
    // Amostra aleatória sem duplicar e limita o tamanho local por categoria.
    for(const row of rows.sort(()=>Math.random()-.5).slice(0,35)){
-    manifest.push({source:'google-quick-draw',word:String(row.word||category),category:'Quick, Draw!',drawing:row.drawing})
+    manifest.push({source:'google-quick-draw',word:String(row.word||category),answers:pt[category]?[pt[category]]:[],category:'Quick, Draw!',drawing:row.drawing})
     total++
    }
    console.log('[QUICKDRAW] '+category+': '+Math.min(35,rows.length)+' desenhos')
