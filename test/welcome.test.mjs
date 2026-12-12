@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createWelcomeStore,deliverWelcome,welcomeMessage} from '../welcome-service.mjs';
 import {createRequire} from 'node:module';
+import {GROUP_URL} from '../sticker-brand.mjs';
 const require=createRequire(import.meta.url),plugin=require('../hiyuki/plugins/admin/bemvindo.js');
 const group='123@g.us';
 test('legacy settings preserved, independent departure, remote patch persists',async()=>{
@@ -24,7 +25,7 @@ test('legacy settings preserved, independent departure, remote patch persists',a
  const sent=[],sock={groupMetadata:async()=>({subject:'Grupo $&'}),sendMessage:async(id,m)=>sent.push([id,m])};
  assert.equal(await deliverWelcome(sock,{id:group,action:'add',participants:[{id:'123:4@s.whatsapp.net'},'123@s.whatsapp.net',null]},store),1);
  assert.match(sent[0][1].text,/^Oi @123 no Grupo \$&/);
- assert.match(sent[0][1].text,/\.menu/);assert.match(sent[0][1].text,/\.figaudio/);assert.deepEqual(sent[0][1].mentions,['123@s.whatsapp.net']);
+ assert.match(sent[0][1].text,/\.menu/);assert.match(sent[0][1].text,/\.figaudio/);assert.ok(sent[0][1].text.includes(GROUP_URL));assert.deepEqual(sent[0][1].mentions,['123@s.whatsapp.net']);
  assert.equal(await deliverWelcome(sock,{id:group,action:'remove',participants:['123@s.whatsapp.net']},store),0);
  assert.equal(brand.name,'unchanged');
  const ctx={prefix:'.',args:['legenda','Nova','linha'],rawArgs:'legenda Nova\nlinha',from:group,isGroup:true,isAdm:true,welcomeSettings:store,reply:async()=>{}};
@@ -38,7 +39,7 @@ test('entry preserves custom prefix and departure has no command footer; preview
  const sent=[],sock={sendMessage:async(_,m)=>sent.push(m)}
  const store={get:async()=>({welcome:true,goodbye:true,welcomeText:'Olá {nome}!',goodbyeText:'Tchau {nome}!'})}
  await deliverWelcome(sock,{id:group,action:'add',participants:['123@lid']},store,'!')
- assert.match(sent[0].text,/!menu/);assert.match(sent[0].text,/!figaudio/)
+ assert.match(sent[0].text,/!menu/);assert.match(sent[0].text,/!figaudio/);assert.ok(sent[0].text.includes(GROUP_URL))
  await deliverWelcome(sock,{id:group,action:'remove',participants:['123@lid']},store,'!')
  assert.equal(sent[1].text,'Tchau @123!')
  const c={from:group,prefix:'!',args:['test'],isGroup:true,isAdm:true,sender:'123@lid',welcomeSettings:store,
@@ -59,7 +60,7 @@ test('new entrants receive active group rules even when custom welcome is off',a
  assert.match(sent[0].text,/Não compartilhe links/)
  assert.match(sent[0].text,/terceira tentativa remove/)
  assert.match(sent[0].text,/7ª mensagem/)
- assert.match(sent[0].text,/!regras/)
+ assert.match(sent[0].text,/!regras/);assert.ok(sent[0].text.includes(GROUP_URL))
  assert.deepEqual(sent[0].mentions,['123@s.whatsapp.net'])
 })
 
