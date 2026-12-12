@@ -38,7 +38,7 @@ export function createWelcomeStore({dir=fileURLToPath(new URL('./hiyuki/arquivos
  },
  async patch(jid,patch){
  valid(jid);
- if(!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)||typeof patch[k]!==typeof defaults[k]||(typeof patch[k]==='string'&&(patch[k].length>400||/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(patch[k])))))throw Error('Configuração de boas-vindas inválida.');
+ if(!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)||typeof patch[k]!==typeof defaults[k]||(typeof patch[k]==='string'&&(patch[k].length>400||Array.from(patch[k]).some(ch=>ch.charCodeAt(0)<32||ch.charCodeAt(0)===127)))))throw Error('Configuração de boas-vindas inválida.');
  // Persist before contacting the panel so a network failure cannot lose the command.
  const all=read('welcome-settings.json',{});
  all[jid]={...pick(all[jid]||{}),...patch};
