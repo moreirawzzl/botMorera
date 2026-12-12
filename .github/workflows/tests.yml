@@ -30,3 +30,20 @@ jobs:
         run: npm test
         env:
           AI_ENABLED: 'true'
+      - name: Create sanitized project ZIP
+        if: runner.os == 'Linux' && success()
+        run: |
+          mkdir -p release
+          git archive --format=tar HEAD | tar -xf - -C release
+          find release -type d \( -name node_modules -o -name auth -o -name data -o -name backups -o -name .git \) -prune -exec rm -rf {} +
+          find release -type f -name '.env' -delete
+          rm -f release/BOT-Moreira.zip release/BOT-Moreira-*.bundle
+          (cd release && zip -qr ../BOT-Paneleiro-hardening.zip .)
+      - name: Upload sanitized project ZIP
+        if: runner.os == 'Linux' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bot-paneleiro-hardening-source
+          path: BOT-Paneleiro-hardening.zip
+          if-no-files-found: error
+          retention-days: 7
