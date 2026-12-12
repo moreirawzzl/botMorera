@@ -13,7 +13,7 @@ let stopping=false,child,busy=false,desired=true,restartRequested=false,stopPane
 let expectedUpdateRestart=false,verifyTimer
 const failingCandidates=new WeakSet()
 const gitRaw=async(...args)=>(await exec('git',args,{cwd:root,env,timeout:120000,maxBuffer:1024*1024,windowsHide:true})).stdout
-const git=async(...args)=>(await gitRaw(...args)).trim()
+const git=async(...args)=>String((await gitRaw(...args))??'').trim()
 async function npm(args,timeout=300000){
  if(process.platform==='win32')return exec(process.env.ComSpec||'cmd.exe',['/d','/s','/c','npm '+args.join(' ')],{cwd:root,env,timeout,maxBuffer:16*1024*1024,windowsHide:true})
  return exec('npm',args,{cwd:root,env,timeout,maxBuffer:16*1024*1024,windowsHide:true})
