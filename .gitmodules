@@ -1,0 +1,6 @@
+[submodule "datasets/gartic-dataset"]
+	path = datasets/gartic-dataset
+	url = https://github.com/vanflux/gartic-dataset.git
+[submodule "datasets/quickdraw-dataset"]
+	path = datasets/quickdraw-dataset
+	url = https://github.com/googlecreativelab/quickdraw-dataset.git
