@@ -1,10 +1,10 @@
-// Notify events are live; append can contain both new messages and historical sync.
-export function isLiveMessage(type,timestamp,connectedAt,now=Math.floor(Date.now()/1000)){
- if(type==='notify')return true;
+// Only fresh notify deliveries are allowed to enter command processing.
+export function isFreshNotify(type,timestamp,now=Math.floor(Date.now()/1000),maxAgeSeconds=60){
+ if(type!=='notify')return false;
  const time=Number(timestamp);
- // Never replay old commands after startup/reconnect or from history synchronization.
- return type==='append'&&Number.isFinite(time)&&Number.isFinite(connectedAt)&&time>connectedAt&&time>=now-45&&time<=now+5;
+ return Number.isFinite(time)&&time>=now-maxAgeSeconds&&time<=now+5;
 }
+export const isLiveMessage=isFreshNotify;
 export function suppressSignalKeyLogs(){
  // libsignal logs session objects containing private cryptographic material.
  // Preserve other console diagnostics.

@@ -1,0 +1,103 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function isFreshNotify(type, timestamp, nowSeconds=Math.floor(Date.now()/1000), maxAgeSeconds=60) {
+  if (type !== 'notify') return false;
+  const time = Number(timestamp);
+  return Number.isFinite(time) && time >= nowSeconds - maxAgeSeconds && time <= nowSeconds + 5;
+}
+
+export function createGroupMetadataCache({ttlMs=300000,maxEntries=500,now=Date.now}={}) {
+  const entries = new Map();
+  const peek = jid => {
+    const item=entries.get(jid);
+    if(!item)return undefined;
+    if(item.expiresAt<=now()){entries.delete(jid);return undefined;}
+    return item.value;
+  };
+  const set = (jid,value) => {
+    if(!jid||!value)return value;
+    entries.delete(jid);
+    entries.set(jid,{value,expiresAt:now()+ttlMs});
+    while(entries.size>maxEntries)entries.delete(entries.keys().next().value);
+    return value;
+  };
+  return {
+    peek,set,
+    async get(jid,load){
+      const cached=peek(jid);
+      if(cached)return cached;
+      const value=await load();
+      return set(jid,value);
+    },
+    invalidate(jid){entries.delete(jid);},
+    clear(){entries.clear();},
+    get size(){return entries.size;}
+  };
+}
+
+export function connectionDecision(code,reasons={}) {
+  const matches=name=>reasons[name]!==undefined&&reasons[name]!==null&&code===reasons[name];
+  if(matches('loggedOut'))return 'stop-logged-out';
+  if(matches('connectionReplaced'))return 'stop-replaced';
+  if(matches('badSession'))return 'stop-bad-session';
+  if(matches('multideviceMismatch'))return 'stop-md-mismatch';
+  if(matches('restartRequired'))return 'restart';
+  return 'retry';
+}
+
+export function reconnectDelay(failures,{baseMs=5000,maxMs=300000,random=Math.random}={}) {
+  const exponent=Math.max(0,Math.min(30,Number(failures||1)-1));
+  const ceiling=Math.min(maxMs,baseMs*(2**exponent));
+  return Math.max(0,Math.round(ceiling*(0.8+random()*0.4)));
+}
+
+export function createHealthStore(file,{now=()=>new Date().toISOString()}={}) {
+  const read=()=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return {connection:'unknown',disconnects:[]};}};
+  let state=read();
+  const write=()=>{
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    const temp=file+'.tmp';
+    fs.writeFileSync(temp,JSON.stringify(state,null,2)+'\n',{mode:0o600});
+    fs.renameSync(temp,file);
+  };
+  return {
+    get state(){return state;},
+    update(patch){state={...state,...patch};write();return state;},
+    recordDisconnect({code,reason}) {
+      const disconnects=[...(state.disconnects||[]),{at:now(),code:code??null,reason:String(reason||'motivo não informado').slice(0,500)}].slice(-10);
+      state={...state,connection:'offline',lastDisconnect:disconnects.at(-1),disconnects};
+      write();return state;
+    }
+  };
+}
+
+export function acquireInstanceLock(file,{pid=process.pid,kill=process.kill}={}) {
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  const payload=JSON.stringify({pid,startedAt:new Date().toISOString()});
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const fd=fs.openSync(file,'wx',0o600);
+      try{fs.writeFileSync(fd,payload);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+      let released=false;
+      return {file,pid,release(){
+        if(released)return;
+        released=true;
+        try{
+          const current=JSON.parse(fs.readFileSync(file,'utf8'));
+          if(current.pid===pid)fs.unlinkSync(file);
+        }catch{}
+      }};
+    }catch(error){
+      if(error.code!=='EEXIST')throw error;
+      let owner;
+      try{owner=JSON.parse(fs.readFileSync(file,'utf8'));}catch{}
+      if(!owner?.pid)throw Error('Lock de instância existe, mas está ilegível; remova-o manualmente somente após confirmar que não há bot ativo.');
+      let alive=true;
+      try{kill(owner.pid,0);}catch(e){alive=e.code==='EPERM';}
+      if(alive)throw Error('Outra instância do BOT Paneleiro já está ativa (PID '+owner.pid+').');
+      try{fs.unlinkSync(file);}catch(e){if(e.code!=='ENOENT')throw e;}
+    }
+  }
+  throw Error('Não foi possível adquirir a trava de instância única.');
+}

@@ -134,3 +134,15 @@ Escopo: leitura estática do código versionado, com foco no runtime Baileys, su
 2. Fazer inventário exaustivo das chamadas de envio em todos os plugins e módulos antes de centralizá-las.
 3. Implementar em mudanças pequenas, preservando o fluxo/qualidade/limite de 10 s do `!figaudio` e o caminho do supervisor Astral.
 4. Testar em ambiente controlado antes de atualizar/reiniciar a instância de produção.
+
+
+## Atualização da Etapa 1 — branch hardening-anti-queda
+
+- O recebimento foi restringido a eventos `messages.upsert` do tipo `notify`, com timestamp obrigatório dentro de `IGNORE_OLDER_THAN_SEC` (padrão 60 s). Eventos `append` e `messaging-history.set` não entram no processador de comandos; o evento de histórico pode atualizar contatos, sem executar comandos nem enviar mensagens.
+- O socket desativa presença automática e sincronização completa do histórico. `getMessage` retorna `undefined`, pois o runtime auditado não mantém um armazenamento geral de mensagens para recuperação de payload citado; não foi inventado um histórico local.
+- Metadados de grupo passam por cache TTL compartilhado pelo método `sock.groupMetadata` (incluindo o uso em `paneleiro.mjs`) e pela opção `cachedGroupMetadata` do Baileys. Eventos de atualização/participantes invalidam a entrada correspondente.
+- Desconexões são registradas em `data/health.json`, com código, motivo e até dez eventos. Há decisões explícitas para loggedOut, connectionReplaced, badSession, multideviceMismatch e restartRequired, backoff com jitter e pausa após falhas consecutivas.
+- Uma trava local com PID impede segunda instância usando o diretório de dados. Sessões Cloud continuam também protegidas pelo lock distribuído já existente.
+- `.gitignore` ignora `data/` e `backups/`.
+
+**Validação:** o GitHub Actions executou a suíte em Windows e Ubuntu. Os seis testes novos da Etapa 1 passaram em ambos os sistemas. A suíte geral teve 1 falha preexistente e não relacionada em `test/paneleiro-novidades.test.cjs:50` (o teste acessa `draw.bank`, que não é exportado por `paneleiro-desenho.js`); os demais testes passaram: Windows 252 aprovados, 1 falha e 5 ignorados; Ubuntu 254 aprovados, 1 falha e 3 ignorados. A etapa não deve ser considerada integralmente verde até essa falha de baseline ser resolvida ou formalmente isolada. O FFmpeg não estava disponível nos runners, então os testes reais de mídia foram ignorados.
