@@ -28,7 +28,7 @@ import agenda from './hiyuki/arquivos/js/agenda.js'
 import * as Baileys from '@whiskeysockets/baileys'
 import { randomUUID } from 'node:crypto'
 import qrcode from 'qrcode-terminal'
-import { boasVindas, comandoBase, nomeBot, podeUsar, prefixo, applyGroupPolicies, groupBrand, groupCommandAllowed } from './paneleiro.mjs'
+import { boasVindas, comandoBase, nomeBot, podeUsar, prefixo, applyGroupPolicies, groupBrand, groupCommandAllowed, groupAdminOnlyAllowed } from './paneleiro.mjs'
 import pino from 'pino'
 import { donosJid, donoJid } from './owner-config.mjs'
 
@@ -632,6 +632,7 @@ async function iniciar() {
         continue
       }
       if (!(await podeUsar(sock, m.key))) continue
+      if(emGrupo&&!(await groupAdminOnlyAllowed(sock,m.key))){if(aoVivo)await responderTexto(sock,jid,'🔒 Este grupo está no modo somente administradores. Apenas admins podem usar comandos.',m).catch(()=>{});continue;}
       if(emGrupo&&!(await groupCommandAllowed(sock,m,'figaudio'))){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Comando desativado ou restrito neste grupo.',m).catch(()=>{});continue;}
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
