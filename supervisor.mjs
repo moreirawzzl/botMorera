@@ -2,6 +2,7 @@ import {enabled as panelEnabled,startPanel,receive as panelReceive,workerState,s
 import {createUpdateSafety} from './update-safety.mjs'
 import './runtime-info.mjs'
 import {spawn,execFile} from 'node:child_process'
+import {existsSync} from 'node:fs'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
 import path from 'node:path'
@@ -111,6 +112,20 @@ async function start(){
    else if(result.updated)console.log('Atualização automática preparada e testada:',result.version,'Arquivos locais preservados:',(result.backedUpFiles||[]).join(', ')||'nenhum')
    else console.log('Bot já está na versão atual:',result.version)
   }catch(error){console.error('Atualização automática segura falhou; mantendo a versão atual quando possível:',error.message)}
+ }
+ // Instala os desenhos reais uma única vez antes de iniciar o worker.
+ const datasetManifest=path.join(root,'hiyuki','database','gartic-real','manifest.json')
+ if(!startupBlocked&&!existsSync(datasetManifest)){
+  try{
+   console.log('Gartic: instalando os desenhos reais do Gartic.io e Quick, Draw! (primeira inicialização)...')
+   const result=await exec(process.execPath,[path.join(root,'scripts','download-gartic-datasets.mjs')],{cwd:root,env,timeout:900000,maxBuffer:32*1024*1024,windowsHide:true})
+   if(result.stdout)process.stdout.write(result.stdout)
+   if(result.stderr)process.stderr.write(result.stderr)
+  }catch(error){
+   if(error.stdout)process.stdout.write(error.stdout)
+   if(error.stderr)process.stderr.write(error.stderr)
+   console.error('Gartic: não consegui instalar os datasets automaticamente:',error.message)
+  }
  }
  starting=false
  if(!startupBlocked&&desired)launch()
