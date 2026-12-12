@@ -55,7 +55,7 @@ async function payWinner(c,groupId,game,winner,points){
  if(winner){const result=addAura(groupId,winner,game.prize);if(result.error){await sendText(c,'🏁 *FIM DE JOGO!*\n'+board(game.scores)+'\nNão consegui pagar o prêmio: '+result.error);return}await c.columbina.sendMessage(groupId,{text:'🏆 *GARTIC ENCERRADO!*\n\n🥇 Campeão: '+mention(winner)+'\n⭐ Pontuação: '+points+' acerto(s)\n💰 Prêmio: +'+game.prize.toLocaleString('pt-BR')+' '+currency(groupId)+'\n\n*Ranking final*\n'+board(game.scores),mentions:[winner]});return}
  await sendText(c,'🏁 *GARTIC ENCERRADO!*\nNinguém pontuou nesta partida.')
 }
-function schedule(c,groupId,game){const old=timers.get(groupId);if(old)clearTimeout(old);const delay=Math.max(0,game.deadline-Date.now());const timer=setTimeout(()=>{timers.delete(groupId);finish(c,groupId,game).catch(()=>{})},delay);timer.unref?.();timers.set(groupId,timer)}
+function schedule(c,groupId,game){const old=timers.get(groupId);if(old)clearTimeout(old);const delay=Math.max(0,game.deadline-Date.now());const timer=setTimeout(async()=>{timers.delete(groupId);try{await finish(c,groupId,game)}catch(error){console.error('[GARTIC] Falha ao encerrar rodada:',error);try{await sendText(c,'⚠️ O tempo da rodada acabou, mas ocorreu um erro ao publicar o resultado. O administrador deve verificar os logs do bot.')}catch(sendError){console.error('[GARTIC] Falha ao avisar o grupo:',sendError)}}},delay);timer.unref?.();timers.set(groupId,timer)}
 async function execute(c){
  if(!c.isGroup)return c.reply('O Gartic é jogado em grupos.')
  const id=await state.player(c);if(!id)return c.reply('Não consegui identificar seu jogador.')
