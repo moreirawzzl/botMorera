@@ -24,10 +24,32 @@ export function createWelcomeStore({dir=fileURLToPath(new URL('./hiyuki/arquivos
  const pick=v=>Object.fromEntries(Object.keys(defaults).filter(k=>typeof v?.[k]===typeof defaults[k]).map(k=>[k,v[k]]));
  const valid=jid=>{if(!/^\d+(?:-\d+)?@g\.us$/.test(jid))throw Error('Grupo inválido.')};
  return {
- async get(jid){valid(jid);const cached=local(jid);if(!remote)return cached;try{return {...cached,...pick(await remote(jid))}}catch(error){console.error('Boas-vindas: painel indisponível; usando configuração local:',error?.message||error);return cached}},
- async patch(jid,patch){valid(jid);if(!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)||typeof patch[k]!==typeof defaults[k]||(typeof patch[k]==='string'&&(patch[k].length>400||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(patch[k])))))throw Error('Configuração de boas-vindas inválida.');
- if(remote)return {...local(jid),...pick(await remote(jid,patch))};
- const all=read('welcome-settings.json',{});all[jid]={...local(jid),...patch};fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'welcome-settings.json'),tmp=file+'.'+randomUUID()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(all,null,2));fs.renameSync(tmp,file);return all[jid];
+ async get(jid){
+ valid(jid);
+ const cached=local(jid),all=read('welcome-settings.json',{}),explicit=pick(all[jid]||{});
+ if(!remote)return {...cached,...explicit};
+ try{
+  // Panel values provide defaults; explicit WhatsApp commands survive stale panel snapshots.
+  return {...cached,...pick(await remote(jid)),...explicit};
+ }catch(error){
+  console.error('Boas-vindas: painel indisponível; usando configuração local:',error?.message||error);
+  return {...cached,...explicit};
+ }
+ },
+ async patch(jid,patch){
+ valid(jid);
+ if(!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!Object.hasOwn(defaults,k)||typeof patch[k]!==typeof defaults[k]||(typeof patch[k]==='string'&&(patch[k].length>400||/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(patch[k])))))throw Error('Configuração de boas-vindas inválida.');
+ // Persist before contacting the panel so a network failure cannot lose the command.
+ const all=read('welcome-settings.json',{});
+ all[jid]={...pick(all[jid]||{}),...patch};
+ fs.mkdirSync(dir,{recursive:true});
+ const file=path.join(dir,'welcome-settings.json'),tmp=file+'.'+randomUUID()+'.tmp';
+ fs.writeFileSync(tmp,JSON.stringify(all,null,2));
+ fs.renameSync(tmp,file);
+ const saved={...local(jid),...pick(all[jid])};
+ if(!remote)return saved;
+ try{return {...saved,...pick(await remote(jid,patch)),...pick(all[jid])}}
+ catch(error){console.error('Boas-vindas: não foi possível sincronizar com o painel; configuração local preservada:',error?.message||error);return saved}
  }
  };
 }
