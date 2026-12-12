@@ -29,7 +29,7 @@ function loadBank(){
  try{
   const parsed=JSON.parse(fs.readFileSync(realFile,'utf8'))
   if(Array.isArray(parsed.drawings)){
-   const items=parsed.drawings.filter(x=>typeof x.word==='string'&&((typeof x.file==='string'&&fs.existsSync(path.resolve(__dirname,'../../..',x.file)))||Array.isArray(x.drawing))).map(x=>({answers:[x.word],hint:x.category||x.source||'Desenho',file:typeof x.file==='string'?path.resolve(__dirname,'../../',x.file):null,drawing:Array.isArray(x.drawing)?x.drawing:null,source:x.source}))
+   const items=parsed.drawings.filter(x=>typeof x.word==='string'&&((typeof x.file==='string'&&fs.existsSync(path.resolve(__dirname,'../../..',x.file)))||Array.isArray(x.drawing))).map(x=>({answers:[x.word,...(Array.isArray(x.answers)?x.answers:[])],hint:x.category||x.source||'Desenho',file:typeof x.file==='string'?path.resolve(__dirname,'../../',x.file):null,drawing:Array.isArray(x.drawing)?x.drawing:null,source:x.source}))
    if(items.length)return items
   }
  }catch{}
@@ -53,7 +53,7 @@ async function sendText(c,text){return c.columbina.sendMessage(c.from,{text})}
 async function sendDrawing(c,game){
  const items=loadBank(),sharp=(await import('sharp')).default,item=items[game.current.index]
  const image=item.file?await fs.promises.readFile(item.file):await sharp(Buffer.from(svg(game.current.index,items))).png().toBuffer()
- return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\nCategoria: '+item.hint+'\nQuem acertar primeiro marca 1 ponto!\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.'})
+ return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\nCategoria: '+item.hint+'\nQuem acertar primeiro marca 1 ponto!\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.\\n_Fonte: Gartic.io Dataset / Google Quick, Draw!_})
 }
 function nextDrawing(c,game){
  const data=state.read(),g=state.group(data,c.from),items=loadBank(),last=game.lastIndex
