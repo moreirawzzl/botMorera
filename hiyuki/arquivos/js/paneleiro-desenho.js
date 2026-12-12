@@ -25,13 +25,26 @@ const bank=[
 ]
 const DATA_FILE=path.resolve(__dirname,'../../database/gartic-drawings.json')
 function loadBank(){
+ const realFile=path.resolve(__dirname,'../../database/gartic-real/manifest.json')
+ try{
+  const parsed=JSON.parse(fs.readFileSync(realFile,'utf8'))
+  if(Array.isArray(parsed.drawings)){
+   const items=parsed.drawings.filter(x=>typeof x.word==='string'&&((typeof x.file==='string'&&fs.existsSync(path.resolve(__dirname,'../../',x.file)))||Array.isArray(x.drawing))).map(x=>({answers:[x.word],hint:x.category||x.source||'Desenho',file:typeof x.file==='string'?path.resolve(__dirname,'../../',x.file):null,drawing:Array.isArray(x.drawing)?x.drawing:null,source:x.source}))
+   if(items.length)return items
+  }
+ }catch{}
  try{const parsed=JSON.parse(fs.readFileSync(DATA_FILE,'utf8'));if(Array.isArray(parsed.drawings)){const items=parsed.drawings.filter(x=>typeof x.word==='string'&&typeof x.file==='string'&&fs.existsSync(path.resolve(path.dirname(DATA_FILE),x.file))).map(x=>({answers:[x.word,...(Array.isArray(x.answers)?x.answers:[])],hint:x.category||'Desenho',file:path.resolve(path.dirname(DATA_FILE),x.file)}));if(items.length)return items}}catch{}
- return bank
+ return []
 }
-function svg(index,items=loadBank()){const item=items[index];return '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 300 300"><rect width="300" height="300" fill="#fffcf1"/>'+item.art+'</svg>'}
+function quickDrawArt(drawing){
+ const paths=[]
+ for(const stroke of drawing||[]){const xs=stroke?.[0]||[],ys=stroke?.[1]||[],n=Math.min(xs.length,ys.length);if(!n)continue;let d='M '+xs[0]+' '+ys[0];for(let i=1;i<n;i++)d+=' L '+xs[i]+' '+ys[i];paths.push('<path d="'+d+'" fill="none" stroke="#202124" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>')}
+ return paths.join('')
+}
+function svg(index,items=loadBank()){const item=items[index];const art=item.drawing?quickDrawArt(item.drawing):item.art||'';return '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 256 256"><rect width="256" height="256" fill="#fff"/>'+art+'</svg>'}
 const norm=s=>state.norm(s).replace(/[-–]/g,' ').replace(/\s+/g,' ')
 function matches(index,text,items=loadBank()){return (items[index]?.answers||[]).some(a=>norm(a)===norm(text))}
-function pick(last,items=loadBank(),random=randomInt){const options=items.map((_,i)=>i).filter(i=>i!==last);return options[random(options.length)]}
+function pick(last,items=loadBank(),random=randomInt){if(items.length<=1)return 0;const options=items.map((_,i)=>i).filter(i=>i!==last);return options[random(options.length)]}
 const timers=new Map()
 function duration(text){const m=String(text||'').trim().match(/^(\d+)(s|m|h)$/i);if(!m)return 0;const n=Number(m[1]),unit=m[2].toLowerCase(),ms=n*(unit==='h'?3600000:unit==='m'?60000:1000);return ms>=60000&&ms<=7200000?ms:0}
 function mention(id){return '@'+String(id).split('@')[0]}
