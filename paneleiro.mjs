@@ -37,6 +37,22 @@ function saveAdminOnlyGroups() {
   fs.writeFileSync(temp, JSON.stringify([...adminOnlyGroups].sort(), null, 2))
   fs.renameSync(temp, adminOnlyFile)
 }
+
+export async function groupAdminOnlyAllowed(sock, key) {
+  const group = key?.remoteJid
+  if (!group?.endsWith('@g.us') || !adminOnlyGroups.has(group)) return true
+  const sender = await remetente(sock, key)
+  if (await temPermissaoDono(sender, donosJid, sock, key)) return true
+  const ids = [sender, key.participant, key.participantAlt].filter(Boolean).map(jidNormalizedUser)
+  try {
+    const metadata = await sock.groupMetadata(group)
+    return Array.isArray(metadata?.participants) && metadata.participants.some(member =>
+      member.admin && [member.id, member.lid, member.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id => ids.includes(id)))
+  } catch (error) {
+    console.error('[SOADM] Não foi possível verificar administrador:', error.message)
+    return false
+  }
+}
 fs.mkdirSync(jsonDir, { recursive: true })
 const config = () => JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''))
 const { NomeDoBot } = config()
