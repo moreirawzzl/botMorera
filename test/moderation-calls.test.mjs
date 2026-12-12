@@ -154,3 +154,19 @@ test('removal follow-up identifies the member and points to the feedback command
  assert.match(sent[0].text,/!feedback sua explicação/)
  assert.match(sent[0].text,/identificador serão enviados ao responsável/)
 })
+
+
+test('antilink and antiflood settings survive a fresh moderation instance',async()=>{
+ let db={};
+ const make=()=>createModeration({load:()=>structuredClone(db),write:next=>{db=structuredClone(next)}});
+ const base={from:group,isGroup:true,isAdm:true,isBotAdm:true,brand:{antilink:false,antiflood:false},prefix:'.',reply:async()=>{}};
+ let mod=make();
+ await mod.configure({...base,args:['on']},'antilink');
+ await mod.configure({...base,args:['on']},'antiflood');
+ mod=make();
+ assert.deepEqual(mod.rules(group,base.brand),{antilink:true,antiflood:true,antitodos:false});
+ await mod.configure({...base,args:['off']},'antilink');
+ await mod.configure({...base,args:['off']},'antiflood');
+ mod=make();
+ assert.deepEqual(mod.rules(group,base.brand),{antilink:false,antiflood:false,antitodos:false});
+});
