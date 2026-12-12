@@ -633,7 +633,7 @@ async function iniciar() {
         debugMessage('resposta direta à IA');
         const finishReaction=reactCommand(m,'ia');
         const start=Date.now();let failed=false;
-        try{await comandoBase(sock,{...m,message:conteudo},prefixo(jid)+'ia '+comando,limparPedidos,false,true);}
+        try{await comandoBase(sock,{...m,message:conteudo},prefixo(jid)+'ia '+comando,limparPedidos,false,true);if(jid.endsWith('@g.us'))await sock.sendMessage(jid,{text:'📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL},{quoted:m}).catch(e=>console.error('[Comunidade] Falha ao enviar convite:',e.message));}
         catch(e){failed=true;console.error('IA:',e.message);}
         finally{void finishReaction(failed);recordOperation('ia',Date.now()-start,failed);if(ativo===sock)panelSend({type:'panel-command',jid,ms:Date.now()-start,heavy:false});}
         continue;
@@ -666,7 +666,7 @@ async function iniciar() {
           recentes.add(chave)
           if (recentes.size > 4096) recentes.delete(recentes.values().next().value)
           const finishReaction=commandName ? reactCommand(m,commandName) : null
-          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos,false,named?.command==='ia'?'addressed':false);debugMessage('execução encerrada',commandName);if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{void finishReaction?.(failed);recordOperation(commandName,Date.now()-started,failed);if(emGrupo&&ativo===sock&&aoVivo&&!historico)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
+          const started=Date.now();let failed=false;try{debugMessage('executando',commandName);await comandoBase(sock,{...m,message:conteudo},comando,limparPedidos,false,named?.command==='ia'?'addressed':false);debugMessage('execução encerrada',commandName);if(emGrupo)await sock.sendMessage(jid,{text:'📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL},{quoted:m}).catch(e=>console.error('[Comunidade] Falha ao enviar convite:',e.message));if(emGrupo&&!m.key.fromMe&&/^(?:truco|detetive|blackjack|velha|quiz|termo|stop|memoria|cacapalavras|bandeira|adivinhe|charada|enigma)$/.test(commandName)){const ids=await idsFor(sock,m.key);recordXP([...ids].find(i=>i.endsWith('@s.whatsapp.net'))||[...ids][0]);}}catch(e){failed=true;console.error('Falha no comando '+commandName+':',e.message);if(aoVivo&&!historico)await responderTexto(sock,jid,'Não consegui executar este comando agora. O responsável pode conferir o erro no console.',m).catch(()=>{});}finally{void finishReaction?.(failed);recordOperation(commandName,Date.now()-started,failed);if(emGrupo&&ativo===sock&&aoVivo&&!historico)panelSend({type:'panel-command',jid,ms:Date.now()-started,heavy:panelHeavy(commandName)});}
         }
         continue
       }
@@ -676,6 +676,7 @@ async function iniciar() {
       if (registro.limpoEm && !(horario > registro.limpoEm)) continue
       if (Object.hasOwn(registro.pedidos, chave)) continue
       console.log('Comando '+prefix+'figaudio recebido.')
+      if(emGrupo)await sock.sendMessage(jid,{text:'📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL},{quoted:m}).catch(e=>console.error('[Comunidade] Falha ao enviar convite:',e.message));
       if(emGrupo&&aoVivo&&ativo===sock)panelSend({type:'panel-command',jid,ms:0,heavy:true});
 
       let video = m
