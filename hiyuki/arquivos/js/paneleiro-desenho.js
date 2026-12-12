@@ -73,7 +73,7 @@ async function payWinner(c,groupId,game,winner,points){
 }
 function schedule(c,groupId,game){const old=timers.get(groupId);if(old)clearTimeout(old);timers.delete(groupId);agenda.agendarEvento({id:'gartic-'+game.id+'-'+(game.phase||0),from:groupId,instante:game.deadline,tipo:'gartic-finish',dados:{gameId:game.id}})}
 function cancelSchedule(game){if(game?.id)agenda.cancelarEvento('gartic-'+game.id+'-'+(game.phase||0))}
-async function finishScheduled(sock,groupId,gameId){const data=state.read(),game=state.group(data,groupId).garticTournament;if(!game||game.id!==gameId||game.status!=='active')return;const c={from:groupId,columbina:sock};return finish(c,groupId,game)}
+async function finishScheduled(sock,groupId,gameId){const data=state.read(),game=state.group(data,groupId).garticTournament;if(!game||game.id!==gameId||game.status!=='active'||game.deadline>Date.now())return;const c={from:groupId,columbina:sock};return finish(c,groupId,game)}
 async function execute(c){
  if(!c.isGroup)return c.reply('O Gartic é jogado em grupos.')
  const id=await state.player(c);if(!id)return c.reply('Não consegui identificar seu jogador.')
