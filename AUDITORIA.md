@@ -189,3 +189,6 @@ O socket recebe uma outbox única por instância. Os métodos públicos compatí
 **Preservação:** o Auto Sticker e `figaudio` continuam usando o mesmo fluxo de mídia e a fila central; o conteúdo do sticker ainda passa pela marca. A moderação e o atendimento continuam com os mesmos métodos/assinaturas, agora delegados ao adaptador. O `relayMessage` do caminho de figurinha sonora também passa pela outbox.
 
 **Limite da verificação estática:** os módulos ainda chamam a API compatível `sock.sendMessage`/ `sock.relayMessage`; em runtime esses métodos são adaptadores da outbox, não transportes nativos. O teste estático deve proteger o ponto único de captura/chamada do transporte nativo e a configuração de `getMessage`. Para uma futura migração de cada plugin para uma API explícita `sock.outbox.sendMessage`, será necessário ajustar os mocks dos testes de unidade junto com os chamadores.
+
+
+Inventário completo de referências a `sendMessage`/`relayMessage` e categorias de envio: [`docs/INVENTARIO-ENVIOS.md`](./docs/INVENTARIO-ENVIOS.md).
