@@ -71,14 +71,14 @@ function currentRules(group,prefix,brand,override,statusOverride){
  lines.push('Consulte '+prefix+'regras para ver as regras escritas do grupo.');
  return lines.join('\n\n');
 }
-export async function welcomeMessage(sock,group,member,template,{includeCommands=false,prefix='.'}={}){
+export async function welcomeMessage(sock,group,member,template,{includeCommands=false,includeCommunity=false,prefix='.'}={}){
  const jid=memberJid(member);if(!jid)throw Error('Membro sem identificador WhatsApp válido.');
  const mention='@'+jid.split('@')[0];
  let groupName='este grupo';
  if(/\{grupo\}/i.test(template))try{groupName=String((await sock.groupMetadata(group)).subject||'este grupo').slice(0,100)}catch{}
  const text=template.replace(/\{nome\}/gi,()=>mention).replace(/\{grupo\}/gi,()=>groupName);
  const entry=/\{nome\}/i.test(template)?text:mention+' '+text;
- const footer=(includeCommands?'\n\n📋 *'+prefix+'menu* — veja todos os comandos.\n🎨 *'+prefix+'figaudio* — transforme vídeos em figurinhas com som.':'')+'\n\n📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL;
+ const footer=(includeCommands?'\n\n📋 *'+prefix+'menu* — veja todos os comandos.\n🎨 *'+prefix+'figaudio* — transforme vídeos em figurinhas com som.':'')+(includeCommunity?'\n\n📢 *Comunidade oficial do BOT Paneleiro*\nEntre para acompanhar novidades e participar: '+GROUP_URL:'');
  return {text:entry+footer,mentions:[jid]};
 }
 export async function deliverWelcome(sock,event,store=welcomeStore,prefix='.',options={}){
@@ -90,7 +90,7 @@ export async function deliverWelcome(sock,event,store=welcomeStore,prefix='.',op
  if(add&&!settings.welcome&&!joinRulesEnabled)return 0;
  const template=add?(settings.welcome?(settings.welcomeText||'Bem-vindo(a) ao grupo!'):'Confira as regras vigentes para participar do grupo.'):(settings.goodbyeText||'Saiu do grupo.');
  const ids=[...new Set(participants.map(memberJid).filter(Boolean))];let sent=0;
- for(const jid of ids){try{const message=await welcomeMessage(sock,id,jid,template,{includeCommands:add&&settings.welcome,prefix});if(add&&joinRulesEnabled)message.text+='\n\n'+currentRules(id,prefix,options.brand,options.rules,options.status);await sock.sendMessage(id,message);sent++}catch(e){console.error('Boas-vindas: falha ao enviar mensagem:',e.message)}}
+ for(const jid of ids){try{const message=await welcomeMessage(sock,id,jid,template,{includeCommands:add&&settings.welcome,includeCommunity:add,prefix});if(add&&joinRulesEnabled)message.text+='\n\n'+currentRules(id,prefix,options.brand,options.rules,options.status);await sock.sendMessage(id,message);sent++}catch(e){console.error('Boas-vindas: falha ao enviar mensagem:',e.message)}}
  return sent;
 }
 
