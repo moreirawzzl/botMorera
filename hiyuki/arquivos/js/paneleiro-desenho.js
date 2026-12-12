@@ -20,11 +20,20 @@ function quickDrawArt(drawing){
  for(const stroke of drawing||[]){const xs=stroke?.[0]||[],ys=stroke?.[1]||[],n=Math.min(xs.length,ys.length);if(!n)continue;let d='M '+xs[0]+' '+ys[0];for(let i=1;i<n;i++)d+=' L '+xs[i]+' '+ys[i];paths.push('<path d="'+d+'" fill="none" stroke="#202124" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>')}
  return paths.join('')
 }
-function svg(index,items=loadBank()){const item=items[index];const art=item.drawing?quickDrawArt(item.drawing):item.art||'';return '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 256 256"><rect width="256" height="256" fill="#fff"/>'+art+'</svg>'}
+function svg(index,items=getBank()){const item=items[index];const art=item.drawing?quickDrawArt(item.drawing):item.art||'';return '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 256 256"><rect width="256" height="256" fill="#fff"/>'+art+'</svg>'}
 const norm=s=>state.norm(s).replace(/[-–]/g,' ').replace(/\s+/g,' ')
-function matches(index,text,items=loadBank()){return (items[index]?.answers||[]).some(a=>norm(a)===norm(text))}
-function pick(last,items=loadBank(),random=randomInt){if(items.length<=1)return 0;const options=items.map((_,i)=>i).filter(i=>i!==last);return options[random(options.length)]}
+function matches(index,text,items=getBank()){return (items[index]?.answers||[]).some(a=>norm(a)===norm(text))}
+function pick(last,items=getBank(),random=randomInt){if(items.length<=1)return 0;const options=items.map((_,i)=>i).filter(i=>i!==last);return options[random(options.length)]}
 const timers=new Map()
+let bankCache=null,bankMtime=0
+const imageCache=new Map()
+let sharpPromise=null
+function getBank(){
+ const file=path.resolve(__dirname,'../../database/gartic-real/manifest.json')
+ try{const mtime=fs.statSync(file).mtimeMs;if(bankCache&&mtime===bankMtime)return bankCache;bankMtime=mtime}catch{if(bankCache)return bankCache}
+ bankCache=loadBank()
+ return bankCache
+}
 function duration(text){const m=String(text||'').trim().match(/^(\d+)(s|m|h)$/i);if(!m)return 0;const n=Number(m[1]),unit=m[2].toLowerCase(),ms=n*(unit==='h'?3600000:unit==='m'?60000:1000);return ms>=60000&&ms<=7200000?ms:0}
 function mention(id){return '@'+String(id).split('@')[0]}
 function board(scores){return Object.entries(scores||{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id,n],i)=>(i+1)+'. '+mention(id)+' — '+n+' acerto(s)').join('\n')||'Ninguém pontuou.'}
@@ -35,7 +44,7 @@ async function sendDrawing(c,game){
  return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\nCategoria: '+item.hint+'\nQuem acertar primeiro marca 1 ponto!\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.\n_Fonte: Gartic.io Dataset / Google Quick, Draw!_'})
 }
 function nextDrawing(c,game){
- const data=state.read(),g=state.group(data,c.from),items=loadBank(),last=game.lastIndex
+ const data=state.read(),g=state.group(data,c.from),items=getBank(),last=game.lastIndex
  game.current={index:pick(last,items),id:randomUUID()};game.lastIndex=game.current.index
  g.garticTournament=game;state.save(data)
  return sendDrawing(c,game)
@@ -66,7 +75,7 @@ async function execute(c){
   if(!c.isDono)return c.reply('Apenas o dono do BOT Paneleiro pode iniciar o Gartic.')
   if(game?.status==='active')return c.reply('Já existe uma partida em andamento neste grupo.')
   const ms=duration(parts[1]),prize=Number(parts[2]);if(!ms||!Number.isSafeInteger(prize)||prize<1||prize>1000000)return c.reply('Use: '+c.prefix+'gartic start 10m 5000\nTempo: 1m a 2h. Prêmio: 1 a 1.000.000 Aura.')
-  const items=loadBank();if(!items.length)return c.reply('Ainda não há desenhos reais instalados. Execute: npm run gartic:install')
+  const items=getBank();if(!items.length)return c.reply('Ainda não há desenhos reais instalados. Execute: npm run gartic:install')
   game={id:randomUUID(),owner:id,status:'active',startedAt:now,deadline:now+ms,duration:ms,prize,scores:{},guessed:{},sudden:false,phase:0,lastIndex:g.drawLastIndex??-1,current:null}
   g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'🎨 *GARTIC PANELEIRO COMEÇOU!*\n⏱️ Duração: '+parts[1]+'\n💰 Prêmio: '+prize.toLocaleString('pt-BR')+' '+currency(c.from)+' para o campeão.\n🏆 Cada desenho acertado vale 1 ponto!'});await nextDrawing(c,game);schedule(c,c.from,game);return
  }
@@ -82,7 +91,7 @@ async function execute(c){
  if(game.guessed?.[game.current.id])return
  if((game.lastGuessAt?.[id]||0)+1200>now)return
  game.lastGuessAt=game.lastGuessAt||{};game.lastGuessAt[id]=now
- if(matches(game.current.index,arg)){game.guessed=game.guessed||{};game.guessed[game.current.id]=id;game.scores[id]=(game.scores[id]||0)+1;g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'✅ '+mention(id)+' acertou *'+loadBank()[game.current.index].answers[0]+'*! +1 ponto.\n📊 Placar: '+board(game.scores),mentions:[id]});if(Date.now()<game.deadline)return nextDrawing(c,game);return finish(c,c.from,game)}
+ if(matches(game.current.index,arg)){game.guessed=game.guessed||{};game.guessed[game.current.id]=id;game.scores[id]=(game.scores[id]||0)+1;g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'✅ '+mention(id)+' acertou *'+getBank()[game.current.index].answers[0]+'*! +1 ponto.\n📊 Placar: '+board(game.scores),mentions:[id]});if(Date.now()<game.deadline)return nextDrawing(c,game);return finish(c,c.from,game)}
  g.garticTournament=game;state.save(data);return
 }
 module.exports={execute,svg,matches,pick,loadBank}
