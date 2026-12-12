@@ -9,7 +9,7 @@ const CONFIG='hiyuki/database/config.json'
 if(!existsSync(dir+'supervisor.mjs')){console.error('[Lançador] supervisor.mjs não encontrado em '+dir+' — confira o nome da pasta.');process.exit(1)}
 process.chdir(dir)
 if(existsSync('.env'))process.loadEnvFile('.env')
-const sh=(cmd,args,opt={})=>execFileSync(cmd,args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe'],...opt}).trim()
+const sh=(cmd,args,opt={})=>String(execFileSync(cmd,args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe'],...opt})??'').trim()
 const gitRaw=(...a)=>execFileSync('git',['-c','user.name=astral','-c','user.email=astral@local',...a],{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']})
 const git=(...a)=>gitRaw(...a).trim()
 let packagesChanged=false
