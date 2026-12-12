@@ -71,7 +71,7 @@ async function execute(c){
  let game=g.garticTournament
  if(game?.status==='active'&&game.deadline<=now){await finish(c,c.from,game);game=state.group(state.read(),c.from).garticTournament;if(game?.status==='finished')return}
  if(sub==='start'||sub==='iniciar'){
-  if(!c.isAdm&&!c.isDono)return c.reply('Só administradores podem iniciar o Gartic.')
+  if(!c.isDono)return c.reply('Apenas o dono do BOT Paneleiro pode iniciar o Gartic.')
   if(game?.status==='active')return c.reply('Já existe uma partida em andamento neste grupo.')
   const ms=duration(parts[1]),prize=Number(parts[2]);if(!ms||!Number.isSafeInteger(prize)||prize<1||prize>1000000)return c.reply('Use: '+c.prefix+'gartic start 10m 5000\nTempo: 1m a 2h. Prêmio: 1 a 1.000.000 Aura.')
   const items=loadBank();if(!items.length)return c.reply('Não encontrei desenhos disponíveis.')
