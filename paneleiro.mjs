@@ -25,6 +25,18 @@ const configFile = new URL('./hiyuki/database/config.json', import.meta.url)
 const jsonDir = new URL('./hiyuki/arquivos/json/', import.meta.url)
 const unknownCommandAudioPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'hiyuki', 'arquivos', 'media', 'esse-comando-n-existe.m4a')
 const unknownCommandAudioGroup = process.env.UNKNOWN_COMMAND_AUDIO_GROUP_ID?.trim()
+const adminOnlyFile = new URL('./hiyuki/database/soadm.json', import.meta.url)
+let adminOnlyGroups = new Set()
+try {
+  const saved = JSON.parse(fs.readFileSync(adminOnlyFile, 'utf8'))
+  if (Array.isArray(saved)) adminOnlyGroups = new Set(saved.filter(jid => typeof jid === 'string' && jid.endsWith('@g.us')))
+} catch {}
+function saveAdminOnlyGroups() {
+  fs.mkdirSync(new URL('./hiyuki/database/', import.meta.url), { recursive: true })
+  const temp = new URL('./hiyuki/database/soadm.json.tmp', import.meta.url)
+  fs.writeFileSync(temp, JSON.stringify([...adminOnlyGroups].sort(), null, 2))
+  fs.renameSync(temp, adminOnlyFile)
+}
 fs.mkdirSync(jsonDir, { recursive: true })
 const config = () => JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''))
 const { NomeDoBot } = config()
@@ -136,6 +148,43 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   if (!token) return
   const reply = text => sock.sendMessage(from, { text }, { quoted: info })
   const custom=extra(from),original=token.toLowerCase();
+  const isGroupMessage = from.endsWith('@g.us')
+  const senderForPolicy = await remetente(sock, info.key)
+  const ownerForPolicy = await temPermissaoDono(senderForPolicy, donosJid, sock, info.key)
+  const isGroupAdmin = async () => {
+    if (ownerForPolicy) return true
+    if (!isGroupMessage) return false
+    const ids = [senderForPolicy, info.key.participant, info.key.participantAlt].filter(Boolean).map(jidNormalizedUser)
+    try {
+      const metadata = await sock.groupMetadata(from)
+      return Array.isArray(metadata?.participants) && metadata.participants.some(member =>
+        member.admin && [member.id, member.lid, member.phoneNumber].filter(Boolean).map(jidNormalizedUser).some(id => ids.includes(id)))
+    } catch (error) {
+      console.error('[SOADM] Não foi possível verificar administrador:', error.message)
+      return false
+    }
+  }
+  if (original === 'soadm') {
+    if (!isGroupMessage) return reply('Use .soadm on/off dentro do grupo.')
+    if (!(await isGroupAdmin())) return reply('Somente administradores do grupo ou o dono do bot podem alterar essa configuração.')
+    const action = String(args[0] || '').toLowerCase()
+    if (!['on', 'off'].includes(action)) return reply('Use .soadm on para liberar comandos apenas aos administradores, ou .soadm off para liberar a todos.')
+    if (action === 'on') adminOnlyGroups.add(from)
+    else adminOnlyGroups.delete(from)
+    try { saveAdminOnlyGroups() }
+    catch (error) {
+      if (action === 'on') adminOnlyGroups.delete(from)
+      else adminOnlyGroups.add(from)
+      console.error('[SOADM] Falha ao salvar configuração:', error.message)
+      return reply('Não consegui salvar a configuração. Confira o armazenamento do bot.')
+    }
+    return reply(action === 'on'
+      ? '🔒 Modo somente administradores ativado! Agora apenas admins do grupo e o dono do bot podem usar comandos. A configuração fica salva mesmo após reiniciar.'
+      : '🔓 Modo somente administradores desativado! Todos podem usar os comandos novamente.')
+  }
+  if (isGroupMessage && adminOnlyGroups.has(from) && !(await isGroupAdmin())) {
+    return reply('🔒 Este grupo está no modo somente administradores. Apenas admins podem usar comandos.')
+  }
   if(!shortcutScope&&isGameShortcut(original)&&!manager.ObterComando(original)&&!custom.aliases?.some(x=>x.name===original)&&!custom.custom?.some(x=>x.name===original)){
     if(!(await podeUsar(sock,info.key)))return;
     const sender=await remetente(sock,info.key);
