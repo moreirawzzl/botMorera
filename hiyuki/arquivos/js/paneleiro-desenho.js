@@ -39,9 +39,15 @@ function mention(id){return '@'+String(id).split('@')[0]}
 function board(scores){return Object.entries(scores||{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id,n],i)=>(i+1)+'. '+mention(id)+' — '+n+' acerto(s)').join('\n')||'Ninguém pontuou.'}
 async function sendText(c,text){return c.columbina.sendMessage(c.from,{text})}
 async function sendDrawing(c,game){
- const items=loadBank(),sharp=(await import('sharp')).default,item=items[game.current.index]
- const image=item.file?await fs.promises.readFile(item.file):await sharp(Buffer.from(svg(game.current.index,items))).png().toBuffer()
- return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\nCategoria: '+item.hint+'\nQuem acertar primeiro marca 1 ponto!\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.\n_Fonte: Gartic.io Dataset / Google Quick, Draw!_'})
+ const items=getBank(),item=items[game.current.index],key=item.file||'svg:'+game.current.index
+ let image=imageCache.get(key)
+ if(!image){
+  if(item.file)image=await fs.promises.readFile(item.file)
+  else{sharpPromise=sharpPromise||import('sharp');const sharp=(await sharpPromise).default;image=await sharp(Buffer.from(svg(game.current.index,items))).png().toBuffer()}
+  imageCache.set(key,image)
+  if(imageCache.size>24)imageCache.delete(imageCache.keys().next().value)
+ }
+ return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\\nCategoria: '+item.hint+'\\nQuem acertar primeiro marca 1 ponto!\\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.\\n_Fonte: Gartic.io Dataset / Google Quick, Draw!_'})
 }
 function nextDrawing(c,game){
  const data=state.read(),g=state.group(data,c.from),items=getBank(),last=game.lastIndex
@@ -92,6 +98,6 @@ async function execute(c){
  if((game.lastGuessAt?.[id]||0)+1200>now)return
  game.lastGuessAt=game.lastGuessAt||{};game.lastGuessAt[id]=now
  if(matches(game.current.index,arg)){game.guessed=game.guessed||{};game.guessed[game.current.id]=id;game.scores[id]=(game.scores[id]||0)+1;g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'✅ '+mention(id)+' acertou *'+getBank()[game.current.index].answers[0]+'*! +1 ponto.\n📊 Placar: '+board(game.scores),mentions:[id]});if(Date.now()<game.deadline)return nextDrawing(c,game);return finish(c,c.from,game)}
- g.garticTournament=game;state.save(data);return
+ return
 }
 module.exports={execute,svg,matches,pick,loadBank}
