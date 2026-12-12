@@ -146,3 +146,13 @@ Escopo: leitura estática do código versionado, com foco no runtime Baileys, su
 - `.gitignore` ignora `data/` e `backups/`.
 
 **Validação:** o GitHub Actions executou a suíte em Windows e Ubuntu. Os seis testes novos da Etapa 1 passaram em ambos os sistemas. A suíte geral teve 1 falha preexistente e não relacionada em `test/paneleiro-novidades.test.cjs:50` (o teste acessa `draw.bank`, que não é exportado por `paneleiro-desenho.js`); os demais testes passaram: Windows 252 aprovados, 1 falha e 5 ignorados; Ubuntu 254 aprovados, 1 falha e 3 ignorados. A etapa não deve ser considerada integralmente verde até essa falha de baseline ser resolvida ou formalmente isolada. O FFmpeg não estava disponível nos runners, então os testes reais de mídia foram ignorados.
+
+
+## Agenda automática e preservação do encerramento do Gartic (12/12/2026)
+
+A agenda possui dois tipos de entrega distintos:
+
+- **Lembretes de texto (`.agendar`)**: o comando grava a conversa/JID de origem, horário de Brasília e texto. Quando vence, o bot envia o texto somente para a mesma conversa que solicitou o agendamento (grupo ou privado), e remove o item após a entrega confirmada.
+- **Evento interno `gartic-finish`**: o torneio Gartic agenda esse evento para o grupo que iniciou a partida e para o prazo da rodada/partida. Ao vencer, `finishScheduled` confere novamente ID, estado e deadline do jogo e publica o encerramento no grupo original: campeão, pontuação, prêmio e ranking final; se ninguém pontuou, publica o encerramento sem vencedor. O pagamento é creditado ao vencedor antes da mensagem final.
+
+`AGENDA_ENABLED=false` suspende apenas lembretes comuns e mantém os itens pendentes no arquivo, sem apagá-los. O evento interno `gartic-finish` é uma exceção deliberada: continua sendo executado mesmo com a agenda geral desligada, para não deixar torneios ativos sem encerramento nem prêmio. Outros tipos internos não são executados enquanto a flag estiver desligada até receberem uma exceção documentada e testada.

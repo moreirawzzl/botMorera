@@ -3,6 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
+import {featureEnabled} from './feature-flags.mjs';
 const defaults={welcome:false,goodbye:false,welcomeText:'',goodbyeText:''};
 const base=process.env.BOT_PANEL_URL||'',secret=process.env.BOT_BRIDGE_SECRET||'';
 const moderation=createRequire(import.meta.url)('./hiyuki/arquivos/js/moderacao.js');
@@ -61,10 +62,12 @@ export async function deliverWelcome(sock,event,store=welcomeStore,prefix='.',op
  const {id,action,participants}=event||{};
  if(!['add','remove'].includes(action)||!Array.isArray(participants)||!participants.length||!id?.endsWith('@g.us'))return 0;
  const settings=await store.get(id),add=action==='add';
+ const joinRulesEnabled=options.joinRulesEnabled??featureEnabled('JOIN_RULES_ENABLED');
  if(!add&&!settings.goodbye)return 0;
+ if(add&&!settings.welcome&&!joinRulesEnabled)return 0;
  const template=add?(settings.welcome?(settings.welcomeText||'Bem-vindo(a) ao grupo!'):'Confira as regras vigentes para participar do grupo.'):(settings.goodbyeText||'Saiu do grupo.');
  const ids=[...new Set(participants.map(memberJid).filter(Boolean))];let sent=0;
- for(const jid of ids){try{const message=await welcomeMessage(sock,id,jid,template,{includeCommands:add&&settings.welcome,prefix});if(add)message.text+='\n\n'+currentRules(id,prefix,options.brand,options.rules,options.status);await sock.sendMessage(id,message);sent++}catch(e){console.error('Boas-vindas: falha ao enviar mensagem:',e.message)}}
+ for(const jid of ids){try{const message=await welcomeMessage(sock,id,jid,template,{includeCommands:add&&settings.welcome,prefix});if(add&&joinRulesEnabled)message.text+='\n\n'+currentRules(id,prefix,options.brand,options.rules,options.status);await sock.sendMessage(id,message);sent++}catch(e){console.error('Boas-vindas: falha ao enviar mensagem:',e.message)}}
  return sent;
 }
 

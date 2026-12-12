@@ -52,7 +52,7 @@ test('new entrants receive active group rules even when custom welcome is off',a
  const sent=[],sock={sendMessage:async(_,message)=>sent.push(message)}
  const store={get:async()=>({welcome:false,goodbye:false,welcomeText:'',goodbyeText:''})}
  await deliverWelcome(sock,{id:group,action:'add',participants:['123@s.whatsapp.net']},store,'!',{
-  status:{antilink:true,antiflood:true,antitodos:false},rules:'Não compartilhe links sem autorização.'
+  status:{antilink:true,antiflood:true,antitodos:false},rules:'Não compartilhe links sem autorização.',joinRulesEnabled:true
  })
  assert.equal(sent.length,1)
  assert.match(sent[0].text,/Confira as regras vigentes/)
@@ -68,7 +68,7 @@ test('entry uses rules configured through the group panel',async()=>{
  const store={get:async()=>({welcome:false,goodbye:false})}
  await deliverWelcome(sock,{id:group,action:'add',participants:['456@s.whatsapp.net']},store,'!',{
   brand:{customization:{rules:'Não envie links de convite.'}},
-  status:{antilink:false,antiflood:false,antitodos:false},
+  status:{antilink:false,antiflood:false,antitodos:false},joinRulesEnabled:true,
  })
  assert.match(sent[0].text,/Não envie links de convite/)
 })
@@ -86,4 +86,15 @@ test('welcome delivery falls back to local settings when the panel is offline',a
  assert.equal(sent.length,1);
  assert.match(sent[0].message.text,/Bem-vindo @123!/);
  assert.deepEqual(sent[0].message.mentions,['123@s.whatsapp.net']);
+});
+
+
+test('join rules flag off sends neither fallback rules nor rule footer, but preserves custom welcome',async()=>{
+ const sent=[],sock={sendMessage:async(_,message)=>sent.push(message)};
+ const noWelcome={get:async()=>({welcome:false,goodbye:false})};
+ assert.equal(await deliverWelcome(sock,{id:group,action:'add',participants:['123@s.whatsapp.net']},noWelcome,'!',{joinRulesEnabled:false}),0);
+ const custom={get:async()=>({welcome:true,goodbye:false,welcomeText:'Bem-vindo {nome}!'})};
+ assert.equal(await deliverWelcome(sock,{id:group,action:'add',participants:['123@s.whatsapp.net']},custom,'!',{joinRulesEnabled:false}),1);
+ assert.match(sent[0].text,/Bem-vindo/);
+ assert.doesNotMatch(sent[0].text,/REGRAS VIGENTES/);
 });

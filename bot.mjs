@@ -13,6 +13,7 @@ import {brandSticker} from './sticker-brand.mjs'
 import {createInventoryGate} from './panel-inventory.mjs'
 import {createGroupParticipantsHandler} from './group-membership-events.mjs'
 import {isFreshNotify,suppressSignalKeyLogs} from './message-ingress.mjs'
+import {featureEnabled} from './feature-flags.mjs'
 import {createGroupMetadataCache,connectionDecision,reconnectDelay,createHealthStore,acquireInstanceLock} from './runtime-hardening.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
@@ -60,6 +61,9 @@ const LIMITE_FIGURINHA = 900 * 1024     // bytes (o WhatsApp aceita ate ~1 MB)
 const AUTO_STICKER_MAX_INPUT_BYTES = 32 * 1024 * 1024
 const configNumber=(name,fallback,min)=>{const value=Number(process.env[name]);return Number.isFinite(value)?Math.max(min,value):fallback}
 const IGNORE_OLDER_THAN_SEC = configNumber('IGNORE_OLDER_THAN_SEC',60,1)
+const PRIVATE_NOTICE_ENABLED=featureEnabled('PRIVATE_NOTICE_ENABLED')
+const AUTOSTICKER_ENABLED=featureEnabled('AUTOSTICKER_ENABLED')
+const AI_ENABLED=featureEnabled('AI_ENABLED')
 const RECONNECT_BASE_MS = configNumber('RECONNECT_BASE_MS',5000,1000)
 const RECONNECT_MAX_MS = Math.max(RECONNECT_BASE_MS,configNumber('RECONNECT_MAX_MS',300000,RECONNECT_BASE_MS))
 const RECONNECT_FAILURES_BEFORE_PAUSE = configNumber('RECONNECT_FAILURES_BEFORE_PAUSE',5,1)
@@ -545,7 +549,7 @@ async function iniciar() {
         const activeConversation=name===''&&atendimento.hasActive(jid)
         if(!owner&&!publicPrivateCommand(name)&&!activeConversation){
           const now=Date.now(),key=jid+'/'+m.key.id
-          if(!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
+          if(PRIVATE_NOTICE_ENABLED&&!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
             recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value)
             privateNotices.set(jid,now);if(privateNotices.size>4096)privateNotices.delete(privateNotices.keys().next().value)
             try{await sock.sendMessage(jid,{text:'No privado você pode usar '+['feedback','sugestao','rastreio','vincular'].map(cmd=>prefix+cmd).join(', ')+'. Grupo oficial: '+GROUP_URL},{quoted:m})}catch{privateNotices.delete(jid)}
@@ -569,9 +573,9 @@ async function iniciar() {
         continue
       }
       const named = aoVivo && !historico && !restricted && !m.key.fromMe && !comando.startsWith(prefixo(jid))
-        ? namedRequest(comando, ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo})), ia.enabled(jid)) : null
+        ? namedRequest(comando, AI_ENABLED&&ia.canContinue(jid,m.key.id,quoteId({...m,message:conteudo})), AI_ENABLED&&ia.enabled(jid)) : null
       if (named) comando = prefixo(jid)+named.command+' '+named.args
-      if (!restricted && ia.enabled(jid) && !panelDenied(jid) && !m.key.fromMe &&
+      if (AI_ENABLED && !restricted && ia.enabled(jid) && !panelDenied(jid) && !m.key.fromMe &&
           comando && !comando.startsWith(prefixo(jid)) && (m.message.conversation || m.message.extendedTextMessage?.text) &&
           !m.message.extendedTextMessage?.contextInfo?.expiration) {
         try { ia.recordGroup(jid,m.key.id,horario*1000,m.pushName,comando) }
@@ -583,7 +587,7 @@ async function iniciar() {
         continue
       }
       // Auto Sticker: only new ordinary group media, bounded queue and no bot loops.
-      if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&autoSticker.enabled(jid)){
+      if(aoVivo&&!historico&&!m.key.fromMe&&jid?.endsWith('@g.us')&&ativo===sock&&!panelDenied(jid)&&!comando.startsWith(prefixo(jid))&&AUTOSTICKER_ENABLED&&autoSticker.enabled(jid)){
         const item=conteudo?.imageMessage||conteudo?.videoMessage;
         const key=jid+'/'+m.key.id;
         if(item&&!item.viewOnce&&!m.message.viewOnceMessage&&!m.message.viewOnceMessageV2&&!m.message.viewOnceMessageV2Extension&&(!conteudo.videoMessage||Number(item.seconds)>0)&&Number(item.fileLength||0)<=(conteudo.videoMessage?AUTO_STICKER_MAX_INPUT_BYTES:8*1024*1024)&&!autoSeen.has(key)&&autoPending<3&&Date.now()-(autoCooldown.get(jid)||0)>=4000){
@@ -591,7 +595,7 @@ async function iniciar() {
           autoCooldown.set(jid,Date.now());if(autoCooldown.size>4096)autoCooldown.delete(autoCooldown.keys().next().value);
           autoPending++;
           fila=fila.catch(()=>{}).then(async()=>{
-            if(ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donosJid)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
+            if(!AUTOSTICKER_ENABLED||ativo!==sock||!responde(jid)||!autoSticker.enabled(jid)||panelDenied(jid)||await isRemoteBlocked(sock,m.key,donosJid)||!(await podeUsar(sock,m.key))||!(await groupCommandAllowed(sock,m,'autosticker'))||!(await groupCommandAllowed(sock,m,'sticker')))return;
             const finishReaction=reactCommand(m,'autosticker');
             try {
               if (conteudo.videoMessage) {
