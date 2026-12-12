@@ -21,7 +21,7 @@ test('rate-overlimit pausa a fila seguinte',async()=>{
  assert.equal(pauses.length,1);assert.equal(waits[0],90000);assert.equal(calls,2);
 });
 test('cache de saída mantém 500 mensagens por 10 minutos para getMessage',async()=>{
- let now=0;const out=createOutbox({sendMessage:async(_,m)=>({key:{id:m.id},message:m}),relayMessage:async(jid,m,o)=>({key:{id:o.messageId},message:m}),now:()=>now,sleep:async()=>{},limits:{minDelayMs:0,maxDelayMs:0}});
+ let now=0;const out=createOutbox({sendMessage:async(_,m)=>({key:{id:m.id},message:m}),relayMessage:async(jid,m,o)=>({key:{id:o.messageId},message:m}),now:()=>now,sleep:async()=>{},limits:{minDelayMs:0,maxDelayMs:0,perChatHour:1000,perChatDay:1000}});
  for(let i=0;i<501;i++)await out.sendMessage('g',{id:String(i),text:'msg'});
  assert.equal(out.getMessage({remoteJid:'g',id:'0'}),undefined);
  assert.deepEqual(out.getMessage({remoteJid:'g',id:'500'}),{id:'500',text:'msg'});

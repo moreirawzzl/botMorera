@@ -13,7 +13,7 @@ test('transporte nativo só é entregue à outbox e getMessage usa o cache',()=>
  assert.doesNotMatch(bot,/sendOriginal\s*\(/);
  assert.doesNotMatch(bot,/relayOriginal\s*\(/);
  assert.match(outbox,/sendMessage\(jid,content,options\)/);
- assert.match(outbox,/relayMessage\(jid,message,options\)/);
+ assert.match(outbox,/relayMessage:\(jid,message,options\)=>enqueue/);
  assert.match(outbox,/perChatHour/);
  assert.match(outbox,/perChatDay/);
  assert.match(outbox,/pauseUntil/);
