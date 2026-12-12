@@ -688,7 +688,7 @@ async function iniciar() {
       }
       salvar()
       if (ativo === sock) enfileirar(chave, reactCommand(m,'figaudio'))
-      }catch(e){console.error('Falha ao processar mensagem:',e.message);}
+      }catch(e){console.error('[MSG] Erro ao processar mensagem:',e);}
     }
   }
   sock.ev.on('messages.upsert', ({ messages=[], type }) => {debugMessage('upsert recebido',`tipo=${type} quantidade=${messages.length}`);receber(messages, false, type).catch(e => console.error('[MSG] Falha no processador de mensagens:',e));})
