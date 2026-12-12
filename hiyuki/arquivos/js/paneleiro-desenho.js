@@ -59,9 +59,9 @@ function nextDrawing(c,game){
 async function finish(c,groupId,game){
  const data=state.read(),g=state.group(data,groupId),saved=g.garticTournament
  if(!saved||saved.id!==game.id||saved.status!=='active')return
- if(game.sudden){const top=Math.max(0,...Object.values(game.scores||{})),leaders=Object.entries(game.scores||{}).filter(([,n])=>n===top).map(([id])=>id);if(leaders.length>1){game.deadline=Date.now()+60000;game.scores={};game.sudden=true;game.phase=(game.phase||0)+1;g.garticTournament=game;state.save(data);await sendText(c,'⚡ *SPEEDRUNNER — NOVO DESEMPATE!*\nEmpate continua! Mais 1 minuto. Bora!');await nextDrawing(c,game);schedule(c,groupId,game);return}return payWinner(c,groupId,game,leaders[0],top)}
+ if(game.sudden){const top=Math.max(0,...Object.values(game.scores||{})),leaders=Object.entries(game.scores||{}).filter(([,n])=>n===top).map(([id])=>id);if(leaders.length>1){game.deadline=Date.now()+60000;game.scores={};game.sudden=true;game.phase=(game.phase||0)+1;g.garticTournament=game;state.save(data);schedule(c,groupId,game);await sendText(c,'⚡ *SPEEDRUNNER — NOVO DESEMPATE!*\nEmpate continua! Mais 1 minuto. Bora!');await nextDrawing(c,game);return}return payWinner(c,groupId,game,leaders[0],top)}
  const top=Math.max(0,...Object.values(game.scores||{})),leaders=Object.entries(game.scores||{}).filter(([,n])=>n===top).map(([id])=>id)
- if(leaders.length>1){game.sudden=true;game.phase=1;game.scores={};game.deadline=Date.now()+60000;g.garticTournament=game;state.save(data);await sendText(c,'⚡ *SPEEDRUNNER ATIVADO!*\nEmpate no primeiro lugar! Desempate de 1 minuto. Quem acertar mais desenhos vence!');await nextDrawing(c,game);schedule(c,groupId,game);return}
+ if(leaders.length>1){game.sudden=true;game.phase=1;game.scores={};game.deadline=Date.now()+60000;g.garticTournament=game;state.save(data);schedule(c,groupId,game);await sendText(c,'⚡ *SPEEDRUNNER ATIVADO!*\nEmpate no primeiro lugar! Desempate de 1 minuto. Quem acertar mais desenhos vence!');await nextDrawing(c,game);return}
  return payWinner(c,groupId,game,leaders[0],top)
 }
 async function payWinner(c,groupId,game,winner,points){
@@ -86,7 +86,7 @@ async function execute(c){
   const ms=duration(parts[1]),prize=Number(parts[2]);if(!ms||!Number.isSafeInteger(prize)||prize<1||prize>1000000)return c.reply('Use: '+c.prefix+'gartic start 10m 5000\nTempo: 1m a 2h. Prêmio: 1 a 1.000.000 Aura.')
   const items=getBank();if(!items.length)return c.reply('Ainda não há desenhos reais instalados. Execute: npm run gartic:install')
   game={id:randomUUID(),owner:id,status:'active',startedAt:now,deadline:now+ms,duration:ms,prize,scores:{},guessed:{},sudden:false,phase:0,lastIndex:g.drawLastIndex??-1,current:null}
-  g.garticTournament=game;state.save(data);await c.columbina.sendMessage(c.from,{text:'🎨 *GARTIC PANELEIRO COMEÇOU!*\n⏱️ Duração: '+parts[1]+'\n💰 Prêmio: '+prize.toLocaleString('pt-BR')+' '+currency(c.from)+' para o campeão.\n🏆 Cada desenho acertado vale 1 ponto!'});await nextDrawing(c,game);schedule(c,c.from,game);return
+  g.garticTournament=game;state.save(data);schedule(c,c.from,game);await c.columbina.sendMessage(c.from,{text:'🎨 *GARTIC PANELEIRO COMEÇOU!*\n⏱️ Duração: '+parts[1]+'\n💰 Prêmio: '+prize.toLocaleString('pt-BR')+' '+currency(c.from)+' para o campeão.\n🏆 Cada desenho acertado vale 1 ponto!'});await nextDrawing(c,game);return
  }
  if(sub==='stop'||sub==='parar'||sub==='cancelar'){
   if(!game||game.status!=='active')return c.reply('Não há partida ativa.')
