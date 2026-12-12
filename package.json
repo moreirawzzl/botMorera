@@ -6,7 +6,8 @@
     "start": "node --env-file-if-exists=.env supervisor.mjs",
     "test": "node --test",
     "db:shared:import": "node setup-shared.mjs",
-    "db:shared:check": "node --env-file-if-exists=.env check-shared.mjs"
+    "db:shared:check": "node --env-file-if-exists=.env check-shared.mjs",
+    "gartic:install": "node scripts/download-gartic-datasets.mjs"
   },
   "type": "module",
   "dependencies": {
