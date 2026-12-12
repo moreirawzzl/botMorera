@@ -1,6 +1,7 @@
-const DEFAULTS={minDelayMs:250,maxDelayMs:650,perChatHour:120,perChatDay:500,pauseOn429Ms:15*60*1000,cacheMax:500,cacheTtlMs:10*60*1000};
+const DEFAULTS={minDelayMs:250,maxDelayMs:650,perChatHour:600,perChatDay:3000,pauseOn429Ms:15*60*1000,cacheMax:500,cacheTtlMs:10*60*1000};
 function statusOf(error){return Number(error?.response?.status??error?.output?.statusCode??error?.statusCode??error?.data?.status??0);}
 function retryAfterMs(error,fallback){const raw=error?.response?.headers?.get?.('retry-after')??error?.headers?.['retry-after'];const seconds=Number(raw);return Number.isFinite(seconds)&&seconds>0?Math.min(60*60*1000,seconds*1000):fallback;}
+function isReaction(payload){return Boolean(payload&&typeof payload==='object'&&Object.prototype.hasOwnProperty.call(payload,'react'));}
 export function createOutbox({sendMessage,relayMessage,canSend=()=>true,transformContent=x=>x,now=Date.now,random=Math.random,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),onPause=()=>{},limits={}}={}){
  if(typeof sendMessage!=='function'||typeof relayMessage!=='function')throw new TypeError('Outbox exige os transportes nativos sendMessage e relayMessage.');
  const cfg={...DEFAULTS,...limits},usage=new Map(),cache=new Map();let tail=Promise.resolve(),lastSentAt=0,pauseUntil=0,sent=0,pending=0;
@@ -15,13 +16,16 @@ export function createOutbox({sendMessage,relayMessage,canSend=()=>true,transfor
   if(pauseUntil>now())await sleep(pauseUntil-now());
   if(lastSentAt)await sleep(delay());
   if(!canSend(jid))throw Error('Sessao em silencio neste grupo');
-  const row=checkLimit(jid);
+  // Reações continuam serializadas e respeitam o delay, mas não consomem a cota da conversa.
+  const countsTowardLimit=!isReaction(payload);
+  const row=countsTowardLimit?checkLimit(jid):null;
   try{
    const content=kind==='send'?transformContent(payload):payload;
    const result=kind==='send'?await sendMessage(jid,content,options):await relayMessage(jid,content,options);
    const id=result?.key?.id||options?.messageId;
    remember(jid,id,result?.message||content);
-   recordLimit(jid,row);lastSentAt=now();sent++;return result;
+   if(countsTowardLimit)recordLimit(jid,row);
+   lastSentAt=now();sent++;return result;
   }catch(error){
    const status=statusOf(error);
    if(status===429||/rate[- ]?over[- ]?limit|too many requests/i.test(String(error?.message||''))){
