@@ -32,7 +32,7 @@ async function sendText(c,text){return c.columbina.sendMessage(c.from,{text})}
 async function sendDrawing(c,game){
  const items=loadBank(),sharp=(await import('sharp')).default,item=items[game.current.index]
  const image=item.file?await fs.promises.readFile(item.file):await sharp(Buffer.from(svg(game.current.index,items))).png().toBuffer()
- return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\nCategoria: '+item.hint+'\nQuem acertar primeiro marca 1 ponto!\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.\\n_Fonte: Gartic.io Dataset / Google Quick, Draw!_})
+ return c.columbina.sendMessage(c.from,{image,caption:'🎨 *GARTIC PANELEIRO*'+(game.sudden?' ⚡ SPEEDRUNNER':'')+'\nCategoria: '+item.hint+'\nQuem acertar primeiro marca 1 ponto!\n⏱️ '+Math.max(0,Math.ceil((game.deadline-Date.now())/1000))+'s restantes.\n_Fonte: Gartic.io Dataset / Google Quick, Draw!_'})
 }
 function nextDrawing(c,game){
  const data=state.read(),g=state.group(data,c.from),items=loadBank(),last=game.lastIndex
