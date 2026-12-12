@@ -2,6 +2,13 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 const arquivo = path.join(__dirname, '../../database/agenda.json')
+const handlers = new Map()
+function registrarTipo(tipo, handler) { if (typeof tipo !== 'string' || typeof handler !== 'function') throw new TypeError('Agendamento inválido'); handlers.set(tipo, handler) }
+function agendarEvento({id,from,instante,tipo,dados={}}) {
+  if (!/^[a-z0-9_-]{1,100}$/i.test(id) || typeof from !== 'string' || !Number.isFinite(instante) || typeof tipo !== 'string') throw new TypeError('Evento agendado inválido')
+  const agenda=ler(); agenda[id]={from,instante,tipo,dados}; salvar(agenda); return id
+}
+function cancelarEvento(id) { const agenda=ler(); if (!agenda[id]) return false; delete agenda[id]; salvar(agenda); return true }
 const ler = () => fs.existsSync(arquivo) ? JSON.parse(fs.readFileSync(arquivo, 'utf8')) : {}
 function salvar(agenda) {
   fs.writeFileSync(arquivo + '.tmp', JSON.stringify(agenda))
@@ -32,12 +39,18 @@ async function entregar(sock) {
   try {
     for (const [id, item] of Object.entries(ler())) {
       if (item.instante > Date.now()) continue
-      try { await sock.sendMessage(item.from,{text:item.texto},{messageId:id}) }
-      catch { continue }
+      try {
+        if (item.tipo) {
+          const handler=handlers.get(item.tipo)
+          if (!handler) continue
+          await handler(sock,item)
+        } else await sock.sendMessage(item.from,{text:item.texto},{messageId:id})
+      } catch (error) { console.error('Agenda: falha ao entregar '+id+':',error.message); continue }
       const atual = ler()
       delete atual[id]
       salvar(atual)
     }
   } finally { ocupado = false }
 }
-module.exports = { agendar, entregar, horario }
+registrarTipo('gartic-finish', (sock,item) => require('./paneleiro-desenho').finishScheduled(sock,item.from,item.dados?.gameId))
+module.exports = { agendar, entregar, horario, agendarEvento, cancelarEvento, registrarTipo }
