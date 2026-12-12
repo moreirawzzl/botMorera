@@ -70,6 +70,14 @@ export function createHealthStore(file,{now=()=>new Date().toISOString()}={}) {
       const disconnects=[...(state.disconnects||[]),{at:now(),code:code??null,reason:String(reason||'motivo não informado').slice(0,500)}].slice(-10);
       state={...state,connection:'offline',lastDisconnect:disconnects.at(-1),disconnects};
       write();return state;
+    },
+    recordOldMessageDiscard({timestamp,nowSeconds,maxAgeSeconds}) {
+      const count=Number(state.discardedOldMessages||0)+1;
+      state={...state,discardedOldMessages:count,lastOldMessageDiscard:{
+        at:now(),timestamp:Number(timestamp),ageSeconds:Math.max(0,Number(nowSeconds)-Number(timestamp)),
+        maxAgeSeconds:Number(maxAgeSeconds)
+      }};
+      write();return state;
     }
   };
 }

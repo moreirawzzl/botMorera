@@ -518,6 +518,10 @@ async function iniciar() {
       const horario = Number(m.messageTimestamp)
       const agora = Math.floor(Date.now() / 1000)
       const timestampRecente = isFreshNotify(eventType,horario,agora,IGNORE_OLDER_THAN_SEC)
+      if(eventType==='notify'&&Number.isFinite(horario)&&horario<agora-IGNORE_OLDER_THAN_SEC){
+        healthStore.recordOldMessageDiscard({timestamp:horario,nowSeconds:agora,maxAgeSeconds:IGNORE_OLDER_THAN_SEC})
+        console.warn('[MSG] Mensagem antiga descartada:',{jid:rawJid,ageSeconds:agora-horario,limitSeconds:IGNORE_OLDER_THAN_SEC})
+      }
       const aoVivo=!historico&&timestampRecente
       if(!aoVivo){debugMessage('ignorada',`somente notify recente é processado; tipo=${eventType} timestamp=${horario}`);continue;}
       const conteudo = Baileys.normalizeMessageContent
