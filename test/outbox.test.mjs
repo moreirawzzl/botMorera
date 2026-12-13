@@ -21,16 +21,23 @@ test('reações e mensagens passam pela fila e pelo delay sem limite por convers
   out.sendMessage('g',{react:{text:'🔥',key:{id:'b'}}})
  ]);
  assert.equal(sent.length,2);
- assert.deepEqual(delays,[25,25]);
+ assert.deepEqual(delays,[25]);
  await out.sendMessage('g',{text:'mensagem normal'});
  await out.sendMessage('g',{text:'segunda mensagem'});
  assert.equal(out.stats.sent,4);
 });
 test('rate-overlimit pausa a fila seguinte',async()=>{
  let now=1000;const waits=[],pauses=[];let calls=0;
- const out=createOutbox({sendMessage:async()=>{calls++;if(calls===1){const e=Error('rate-overlimit');e.statusCode=429;throw e;}return {key:{id:'ok'},message:{text:'ok'}};},relayMessage:async()=>({}),now:()=>now,sleep:async ms=>{waits.push(ms);now+=ms;},random:()=>0,onPause:p=>pauses.push(p),limits:{minDelayMs:0,maxDelayMs:0,pauseOn429Ms:90000}});
+ const out=createOutbox({sendMessage:async()=>{calls++;if(calls===1){const e=Error('rate-overlimit');e.statusCode=429;throw e;}return {key:{id:'ok'},message:{text:'ok'}};},relayMessage:async()=>({}),now:()=>now,sleep:async ms=>{waits.push(ms);now+=ms;},random:()=>0,onPause:p=>pauses.push(p),limits:{minDelayMs:0,maxDelayMs:0,pauseOn429Ms:90000,maxPauseMs:30000}});
  await assert.rejects(out.sendMessage('g',{text:'x'}),/rate-overlimit/);await out.sendMessage('g',{text:'y'});
- assert.equal(pauses.length,1);assert.equal(waits[0],90000);assert.equal(calls,2);
+ assert.equal(pauses.length,1);assert.equal(waits[0],30000);assert.equal(calls,2);
+});
+
+test('envio travado expira e libera a fila',async()=>{
+ let calls=0;const out=createOutbox({sendMessage:async()=>{calls++;if(calls===1)return new Promise(()=>{});return {key:{id:'ok'},message:{text:'ok'}};},relayMessage:async()=>({}),sleep:async()=>{},limits:{minDelayMs:0,maxDelayMs:0,sendTimeoutMs:20}});
+ await assert.rejects(out.sendMessage('g',{text:'travado'}),/expirou após 20ms/);
+ await out.sendMessage('g',{text:'depois'});
+ assert.equal(calls,2);
 });
 test('cache de saída mantém 500 mensagens por 10 minutos para getMessage',async()=>{
  let now=0;const out=createOutbox({sendMessage:async(_,m)=>({key:{id:m.id},message:m}),relayMessage:async(jid,m,o)=>({key:{id:o.messageId},message:m}),now:()=>now,sleep:async()=>{},limits:{minDelayMs:0,maxDelayMs:0}});

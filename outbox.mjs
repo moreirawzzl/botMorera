@@ -1,6 +1,13 @@
-const DEFAULTS={minDelayMs:250,maxDelayMs:650,pauseOn429Ms:15*60*1000,cacheMax:500,cacheTtlMs:10*60*1000};
+const DEFAULTS={minDelayMs:250,maxDelayMs:650,pauseOn429Ms:15*1000,maxPauseMs:30*1000,sendTimeoutMs:30*1000,cacheMax:500,cacheTtlMs:10*60*1000};
+function withTimeout(task,timeoutMs,label){
+ const operation=Promise.resolve().then(task);
+ if(!(timeoutMs>0))return operation;
+ let timer;
+ const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' expirou após '+timeoutMs+'ms.')),timeoutMs);timer.unref?.();});
+ return Promise.race([operation,timeout]).finally(()=>clearTimeout(timer));
+}
 function statusOf(error){return Number(error?.response?.status??error?.output?.statusCode??error?.statusCode??error?.data?.status??0);}
-function retryAfterMs(error,fallback){const raw=error?.response?.headers?.get?.('retry-after')??error?.headers?.['retry-after'];const seconds=Number(raw);return Number.isFinite(seconds)&&seconds>0?Math.min(60*60*1000,seconds*1000):fallback;}
+function retryAfterMs(error,fallback,maxPauseMs){const raw=error?.response?.headers?.get?.('retry-after')??error?.headers?.['retry-after'];const seconds=Number(raw);const requested=Number.isFinite(seconds)&&seconds>0?seconds*1000:fallback;return Math.min(maxPauseMs,requested);}
 export function createOutbox({sendMessage,relayMessage,canSend=()=>true,transformContent=x=>x,now=Date.now,random=Math.random,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),onPause=()=>{},limits={}}={}){
  if(typeof sendMessage!=='function'||typeof relayMessage!=='function')throw new TypeError('Outbox exige os transportes nativos sendMessage e relayMessage.');
  const cfg={...DEFAULTS,...limits},cache=new Map();let tail=Promise.resolve(),lastSentAt=0,pauseUntil=0,sent=0,pending=0;
@@ -15,14 +22,16 @@ export function createOutbox({sendMessage,relayMessage,canSend=()=>true,transfor
   if(!canSend(jid))throw Error('Sessao em silencio neste grupo');
   try{
    const content=kind==='send'?transformContent(payload):payload;
-   const result=kind==='send'?await sendMessage(jid,content,options):await relayMessage(jid,content,options);
+   const result=kind==='send'
+    ?await withTimeout(()=>sendMessage(jid,content,options),cfg.sendTimeoutMs,'Outbox: envio')
+    :await withTimeout(()=>relayMessage(jid,content,options),cfg.sendTimeoutMs,'Outbox: relay');
    const id=result?.key?.id||options?.messageId;
    remember(jid,id,result?.message||content);
    lastSentAt=now();sent++;return result;
   }catch(error){
    const status=statusOf(error);
    if(status===429||/rate[- ]?over[- ]?limit|too many requests/i.test(String(error?.message||''))){
-    pauseUntil=Math.max(pauseUntil,now()+retryAfterMs(error,cfg.pauseOn429Ms));
+    pauseUntil=Math.max(pauseUntil,now()+retryAfterMs(error,cfg.pauseOn429Ms,cfg.maxPauseMs));
     onPause({until:pauseUntil,status,error});
    }
    throw error;
