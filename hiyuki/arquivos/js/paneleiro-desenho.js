@@ -1,4 +1,5 @@
 const state=require('./paneleiro-novidades-state')
+const sharedDB=require('./shared-store')
 const agenda=require('./agenda')
 const aura=require('./auraJogo')
 const fs=require('node:fs')
@@ -73,7 +74,12 @@ async function payWinner(c,groupId,game,winner,points){
 }
 function schedule(c,groupId,game){const old=timers.get(groupId);if(old)clearTimeout(old);timers.delete(groupId);agenda.agendarEvento({id:'gartic-'+game.id+'-'+(game.phase||0),from:groupId,instante:game.deadline,tipo:'gartic-finish',dados:{gameId:game.id}})}
 function cancelSchedule(game){if(game?.id)agenda.cancelarEvento('gartic-'+game.id+'-'+(game.phase||0))}
-async function finishScheduled(sock,groupId,gameId){const data=state.read(),game=state.group(data,groupId).garticTournament;if(!game||game.id!==gameId||game.status!=='active'||game.deadline>Date.now())return;const c={from:groupId,columbina:sock};return finish(c,groupId,game)}
+// Em modo compartilhado o estado só pode ser lido dentro de uma transação; por isso o encerramento agendado passa pelo mesmo caminho dos comandos.
+async function finishScheduled(sock,groupId,gameId,instante){
+ const run=async c=>{const data=state.read(),game=state.group(data,groupId).garticTournament;if(!game||game.id!==gameId||game.status!=='active'||game.deadline>Date.now())return;return finish(c,groupId,game)}
+ const ctx={from:groupId,columbina:sock,info:{key:{id:'gartic-finish-'+gameId+'-'+(instante||0)}}}
+ return sharedDB.command(ctx,'desenho',{category:'jogos',execute:run})
+}
 async function execute(c){
  if(!c.isGroup)return c.reply('O Gartic é jogado em grupos.')
  const id=await state.player(c);if(!id)return c.reply('Não consegui identificar seu jogador.')

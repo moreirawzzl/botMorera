@@ -54,5 +54,5 @@ async function entregar(sock) {
     }
   } finally { ocupado = false }
 }
-registrarTipo('gartic-finish', (sock,item) => require('./paneleiro-desenho').finishScheduled(sock,item.from,item.dados?.gameId))
+registrarTipo('gartic-finish', (sock,item) => require('./paneleiro-desenho').finishScheduled(sock,item.from,item.dados?.gameId,item.instante))
 module.exports = { agendar, entregar, horario, agendarEvento, cancelarEvento, registrarTipo }
