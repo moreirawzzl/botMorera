@@ -52,6 +52,25 @@ if (process.env.BOT_SUPERVISED !== '1') {
   setInterval(() => {}, 0x7fffffff)
 } else {
   suppressSignalKeyLogs()
+  const supervisorPid=Number(process.env.BOT_SUPERVISOR_PID)
+  if(Number.isInteger(supervisorPid)&&supervisorPid>1){
+    const parentMonitor=setInterval(()=>{
+      if(process.ppid!==supervisorPid){
+        console.error('[Supervisor] Processo pai não está mais ativo; encerrando o worker órfão.')
+        process.exit(75)
+      }
+    },5000)
+    parentMonitor.unref?.()
+    process.once('exit',()=>clearInterval(parentMonitor))
+  }
+  process.on('uncaughtExceptionMonitor',error=>console.error('[Fatal] Exceção não capturada:',error))
+  process.on('unhandledRejection',reason=>{
+    console.error('[Fatal] Promise rejeitada sem tratamento:',reason)
+    if(process.env.BOT_SUPERVISED==='1'){
+      const timer=setTimeout(()=>process.exit(1),250)
+      timer.unref?.()
+    }
+  })
   await sharedDB.ready()
 const makeWASocket = Baileys.default || Baileys.makeWASocket
 const { useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = Baileys
@@ -76,6 +95,12 @@ const OUTBOX_MAX_DELAY_MS=Math.max(OUTBOX_MIN_DELAY_MS,configNumber('OUTBOX_MAX_
 const OUTBOX_RATE_PAUSE_MS=configNumber('OUTBOX_RATE_PAUSE_MS',15000,1000)
 const OUTBOX_MAX_RATE_PAUSE_MS=configNumber('OUTBOX_MAX_RATE_PAUSE_MS',30000,1000)
 const OUTBOX_SEND_TIMEOUT_MS=configNumber('OUTBOX_SEND_TIMEOUT_MS',30000,5000)
+// A WebSocket can remain apparently open while no longer accepting queries.
+// Probe it periodically so the supervisor can recreate the socket instead of
+// leaving the bot online but silent.
+const SOCKET_HEALTH_INTERVAL_MS=configNumber('SOCKET_HEALTH_INTERVAL_MS',60000,15000)
+const SOCKET_HEALTH_TIMEOUT_MS=configNumber('SOCKET_HEALTH_TIMEOUT_MS',15000,5000)
+const SOCKET_HEALTH_FAILURES=configNumber('SOCKET_HEALTH_FAILURES',2,1)
 // ==================================================
 
 const logger = pino({ level: 'silent' })
@@ -387,7 +412,35 @@ async function iniciar() {
   sock = makeWASocket({ auth: state, logger, markOnlineOnConnect:false, syncFullHistory:false, getMessage:async key=>outbox?.getMessage(key), cachedGroupMetadata:async jid=>groupMetadataCache.get(jid,()=>sock.groupMetadataOriginal(jid)), ...(version?{version}:{}) })
   sock.groupMetadataOriginal=sock.groupMetadata.bind(sock)
   sock.groupMetadata=jid=>groupMetadataCache.get(jid,()=>sock.groupMetadataOriginal(jid))
-  let conectadoEm,closed=false,openedAt=0
+  let conectadoEm,closed=false,openedAt=0,healthTimer,healthProbeInFlight=false,healthFailures=0,healthRestarting=false
+  const clearHealthWatchdog=()=>{if(healthTimer){clearInterval(healthTimer);healthTimer=undefined}}
+  const startHealthWatchdog=()=>{
+    clearHealthWatchdog();healthFailures=0;healthRestarting=false
+    const probe=async()=>{
+      if(closed||ativo!==sock||healthProbeInFlight||healthRestarting)return
+      if(!sock.ws?.isOpen){
+        healthFailures=SOCKET_HEALTH_FAILURES
+      }else{
+        healthProbeInFlight=true
+        let timeout
+        try{
+          const check=Promise.resolve().then(()=>sock.fetchBlocklist())
+          const expired=new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('consulta de saúde expirou')),SOCKET_HEALTH_TIMEOUT_MS);timeout.unref?.()})
+          await Promise.race([check,expired]);healthFailures=0
+        }catch(error){
+          healthFailures++
+          console.warn('[Saúde] Falha na verificação do WhatsApp '+healthFailures+'/'+SOCKET_HEALTH_FAILURES+':',error.message)
+        }finally{if(timeout)clearTimeout(timeout);healthProbeInFlight=false}
+      }
+      if(healthFailures<SOCKET_HEALTH_FAILURES||closed||ativo!==sock||healthRestarting)return
+      healthRestarting=true
+      const error=Error('Conexão do WhatsApp sem resposta; recriando o socket.')
+      console.error('[Saúde] '+error.message)
+      void sock.end(error).catch(endError=>console.error('[Saúde] Falha ao encerrar socket silencioso:',endError.message))
+    }
+    healthTimer=setInterval(()=>{void probe()},SOCKET_HEALTH_INTERVAL_MS)
+    healthTimer.unref?.()
+  }
   sock.paneleiroInventory=()=>manualInventory(sock)
   sock.paneleiroQuotedMedia=createQuotedMediaCache({normalize:Baileys.normalizeMessageContent,soundOf:audioDaFigurinha})
   const sendOriginal = sock.sendMessage.bind(sock)
@@ -473,6 +526,7 @@ async function iniciar() {
       papel=cloudRole;
       if(cloudAuthEnabled&&cloudRole!==process.env.BOT_CLOUD_INSTANCE){console.error('WhatsApp pareado não corresponde à sessão configurada. Desvincule no aparelho e procure o administrador.');process.exit(1)}
       observedPresence.clear();panelSession=randomUUID();panelOpenedAt=Date.now();panelVerified=false;panelConnection='online';panelStatus();
+      startHealthWatchdog();
       if(panelEnabled){const t=setTimeout(()=>void panelInventory(sock),20000);t.unref();}
       console.log('WhatsApp conectado; conta única respondendo em todos os grupos.');
       if(process.connected)process.send({type:'bot-ready',version:String(global.botRuntimeVersion||'').split(/\r?\n/,1)[0]},()=>{});
@@ -485,6 +539,7 @@ async function iniciar() {
     if (connection === 'close') {
       if(closed)return
       closed=true
+      clearHealthWatchdog()
       if(openedAt&&Date.now()-openedAt>=10*60*1000)reconnectFailures=0
       if (ativo === sock){ativo=undefined;panelSession=null;panelVerified=false;panelConnection='offline';panelStatus();}
       const code = lastDisconnect?.error?.output?.statusCode
@@ -754,7 +809,7 @@ async function iniciar() {
     reportPresence,requestExitFeedback,boasVindas,
     log:(label,error)=>console.error(label,error?.message)
   })
-  sock.ev.on('group-participants.update',evento=>{if(evento?.id)groupMetadataCache.invalidate(evento.id);handleParticipants(sock,evento)})
+  sock.ev.on('group-participants.update',evento=>{if(evento?.id)groupMetadataCache.invalidate(evento.id);void handleParticipants(sock,evento).catch(error=>console.error('Participantes:',error?.message||error))})
 }
 
 if (!ffmpegDisponivel) {

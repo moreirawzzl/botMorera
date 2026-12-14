@@ -30,20 +30,29 @@ async function runTests(){
 }
 const updateSafety=createUpdateSafety({git,install,runTests,configFile:path.join(root,'hiyuki','database','config.json'),stateFile:path.join(root,'auth','update-pending.json')})
 function clearVerifyTimer(){if(verifyTimer){clearTimeout(verifyTimer);verifyTimer=undefined}}
+function stopWorker(current,reason=''){
+ if(!current||current.exitCode!==null||current.signalCode)return
+ if(reason)console.warn('[Supervisor] Encerrando worker:',reason)
+ try{current.kill('SIGTERM')}catch(error){console.warn('[Supervisor] Falha ao sinalizar worker:',error.message)}
+ const force=setTimeout(()=>{
+  if(current.exitCode!==null||current.signalCode)return
+  console.error('[Supervisor] Worker não encerrou após SIGTERM; usando SIGKILL.')
+  try{current.kill('SIGKILL')}catch(error){console.error('[Supervisor] Falha ao forçar encerramento:',error.message)}
+ },8000)
+ force.unref()
+}
 function failCandidate(current,reason){
  if(failingCandidates.has(current))return
  failingCandidates.add(current)
  clearVerifyTimer()
  console.error('Atualização:',reason)
- if(!current.killed)current.kill()
- const force=setTimeout(()=>{if(child===current)current.kill('SIGKILL')},8000)
- force.unref()
+ stopWorker(current,'candidato de atualização inválido')
 }
 function launch(){
  if(stopping||!desired||child)return
  const expectedVersion=updateSafety.pending?.after||null
  let confirmed=false
- child=spawn(process.execPath,[fileURLToPath(new URL('./bot.mjs',import.meta.url))],{cwd:root,env:{...process.env,BOT_SUPERVISED:'1'},stdio:['inherit','inherit','inherit','ipc']})
+ child=spawn(process.execPath,[fileURLToPath(new URL('./bot.mjs',import.meta.url))],{cwd:root,env:{...process.env,BOT_SUPERVISED:'1',BOT_SUPERVISOR_PID:String(process.pid)},stdio:['inherit','inherit','inherit','ipc']})
  const current=child
  workerState('connecting');sendPolicy(current)
  if(expectedVersion){
@@ -73,6 +82,7 @@ function launch(){
  current.on('exit',async(code,signal)=>{
   if(child===current)child=undefined
   if(verifyTimer)clearVerifyTimer()
+  console.error('[Supervisor] Worker encerrou:',`code=${code??'null'}`,`signal=${signal||'nenhum'}`)
   workerState('stopped')
   if(stopping){process.exitCode=0;return;}
   const requestedUpdateRestart=expectedUpdateRestart&&code===75
@@ -91,13 +101,20 @@ function launch(){
   process.exitCode=code||0
  })
 }
-for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{if(stopping)return;stopping=true;desired=false;stopPanel?.();if(child&&!child.killed)child.kill();setTimeout(()=>{if(child&&!child.killed)child.kill('SIGKILL');process.exit(0)},5000).unref();})
+for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{
+ if(stopping)return
+ stopping=true;desired=false;stopPanel?.()
+ const current=child
+ stopWorker(current,'encerramento solicitado pelo painel ou pelo sistema')
+ const force=setTimeout(()=>{if(current&&current.exitCode===null&&current.signalCode===null){try{current.kill('SIGKILL')}catch{}}process.exit(0)},5000)
+ force.unref()
+})
 async function start(){
  stopPanel=startPanel({getChild:()=>child,apply:(running,restart)=>{
   if(stopping||startupBlocked)return;
   desired=running;
-  if(!running){restartRequested=false;if(child&&!child.killed)child.kill();return;}
-  if(restart&&child&&!child.killed){restartRequested=true;child.kill();return;}
+  if(!running){restartRequested=false;stopWorker(child,'parada solicitada pelo painel');return;}
+  if(restart&&child&&!child.killed){restartRequested=true;stopWorker(child,'reinício solicitado pelo painel');return;}
   if(!child&&!starting)launch();
  }})
  if(updateSafety.pending&&!updateSafety.pending.tested){
