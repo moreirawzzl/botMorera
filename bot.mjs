@@ -103,7 +103,9 @@ let ativo,papel,panelSession=null,panelOpenedAt=0,panelVerified=false;
 const panelSend=m=>{if(process.connected)process.send({...m,session:panelSession},()=>{});};
 let panelBlocked=new Set(),panelPolicies=new Map(),panelConnection='connecting';
 try{const saved=JSON.parse(fs.readFileSync(path.join(pastaAuth,'panel-policy.json'),'utf8'));if(Array.isArray(saved)){panelPolicies=new Map(saved.map(g=>[g.jid,g]));applyGroupPolicies(saved);}}catch{}
-const panelDenied=jid=>{const p=panelPolicies.get(jid);return p?Boolean(p.paused||(p.clientUntil&&p.clientUntil<=Date.now())||(!p.paid&&p.trialEnd&&p.trialEnd<=Date.now())):panelBlocked.has(jid);};
+// The dashboard is telemetry/configuration only. It must never silence the
+// WhatsApp bot when the panel is unavailable or has stale billing policies.
+const panelDenied=()=>false;
 process.on('message',m=>{if(m?.type==='panel-policy'&&Array.isArray(m.blocked)){panelBlocked=new Set(m.blocked);if(Array.isArray(m.policies)){panelPolicies=new Map(m.policies.map(g=>[g.jid,g]));applyGroupPolicies(m.policies);panelSend({type:'panel-policy-applied',revisions:m.policies.filter(g=>Number.isSafeInteger(g.settingsRevision)).map(g=>({jid:g.jid,revision:g.settingsRevision}))});}}});
 const panelStatus=()=>panelSend({type:'panel-status',connection:panelConnection,instance:papel,rss:process.memoryUsage().rss,uptime:Math.floor(process.uptime())});
 setInterval(panelStatus,15000).unref();
@@ -659,7 +661,8 @@ async function iniciar() {
       if(aoVivo)debugMessage(isCommand?'comando identificado':'mensagem sem comando',`prefixo=${JSON.stringify(prefix)}`);
       if(emGrupo&&isCommand&&panelDenied(jid)){if(aoVivo&&Date.now()-(panelNotice.get(jid)||0)>600000){panelNotice.set(jid,Date.now());await responderTexto(sock,jid,'O acesso deste grupo está pausado ou o teste gratuito terminou. Fale com o responsável pelo Paneleiro.',m).catch(()=>{});}continue;}
       const commandName=isCommand?comando.slice(prefix.length).trim().split(/\s+/)[0].toLowerCase():'';
-      if(emGrupo&&isCommand){const disabled=panelPolicies.get(jid)?.disabledCommands;const canonical=({jogodavelha:'velha',sticker:'fig',s:'fig'})[commandName]||commandName;if(Array.isArray(disabled)&&disabled.includes(canonical)){if(aoVivo)await responderTexto(sock,jid,groupBrand(jid)?.customization?.disabledReply||'Este comando está desativado pelo responsável do grupo.',m).catch(()=>{});continue;}}
+      // Command availability is defined by the bot and WhatsApp checks, never
+      // by a possibly stale dashboard policy.
       const fig = comando.startsWith(prefix) && /^\s*fig[aá]udio(?:\s|$)/iu.test(comando.slice(prefix.length))
       if(fig&&!aoVivo){debugMessage('figaudio antigo ignorado');continue;}
       if (!fig) {
