@@ -428,6 +428,15 @@ async function iniciar() {
           const expired=new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('consulta de saúde expirou')),SOCKET_HEALTH_TIMEOUT_MS);timeout.unref?.()})
           await Promise.race([check,expired]);healthFailures=0
         }catch(error){
+          const status=Number(error?.output?.statusCode??error?.response?.status??error?.statusCode??0)
+          // A blocklist query can receive a transient 500/ACK while Baileys is
+          // already closing the stream. Let connection.update handle that
+          // event instead of making the watchdog create a false failure loop.
+          if(status===500||/stream errored\s*\(\s*ack\s*\)|\back\b/i.test(String(error?.message||''))){
+            healthFailures=0
+            console.warn('[Saúde] Consulta transitória do WhatsApp falhou; aguardando o estado do socket.')
+            return
+          }
           healthFailures++
           console.warn('[Saúde] Falha na verificação do WhatsApp '+healthFailures+'/'+SOCKET_HEALTH_FAILURES+':',error.message)
         }finally{if(timeout)clearTimeout(timeout);healthProbeInFlight=false}
@@ -546,7 +555,7 @@ async function iniciar() {
       const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'motivo desconhecido'
       healthStore.recordDisconnect({code,reason})
       console.log('Conexao encerrada. Codigo:', code ?? 'desconhecido', 'Motivo:', String(reason).slice(0,300))
-      const decision=connectionDecision(code,DisconnectReason)
+      const decision=connectionDecision(code,DisconnectReason,reason)
       if (decision === 'stop-replaced') {
         console.error('Outra conexao assumiu esta sessao. Feche a outra instancia antes de reiniciar.')
       } else if (decision === 'stop-logged-out') {

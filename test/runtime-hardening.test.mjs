@@ -27,6 +27,8 @@ test('decisão de desconexão distingue paragem, restart e retry',()=>{
  assert.equal(connectionDecision(401,reasons),'stop-logged-out');
  assert.equal(connectionDecision(440,reasons),'stop-replaced');
  assert.equal(connectionDecision(500,reasons),'stop-bad-session');
+ assert.equal(connectionDecision(500,reasons,'Stream Errored (ack)'),'retry');
+ assert.equal(connectionDecision(500,reasons,'Stream Errored (conflict)'),'stop-bad-session');
  assert.equal(connectionDecision(411,reasons),'stop-md-mismatch');
  assert.equal(connectionDecision(515,reasons),'restart');
  assert.equal(connectionDecision(408,reasons),'retry');

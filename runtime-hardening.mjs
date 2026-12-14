@@ -38,11 +38,14 @@ export function createGroupMetadataCache({ttlMs=300000,maxEntries=500,now=Date.n
   };
 }
 
-export function connectionDecision(code,reasons={}) {
+export function connectionDecision(code,reasons={},message='') {
   const matches=name=>reasons[name]!==undefined&&reasons[name]!==null&&code===reasons[name];
   if(matches('loggedOut'))return 'stop-logged-out';
   if(matches('connectionReplaced'))return 'stop-replaced';
-  if(matches('badSession'))return 'stop-bad-session';
+  // Baileys also reports transient server/stream ACK failures as HTTP 500.
+  // Only a real bad-session/conflict error should stop automatic recovery.
+  const transientBadSession=matches('badSession')&&/stream errored\s*\(\s*ack\s*\)|\back\b|connection failure/i.test(String(message));
+  if(matches('badSession')&&!transientBadSession)return 'stop-bad-session';
   if(matches('multideviceMismatch'))return 'stop-md-mismatch';
   if(matches('restartRequired'))return 'restart';
   return 'retry';
