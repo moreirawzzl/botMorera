@@ -5,7 +5,7 @@ module.exports={name:'doaraura',description:'Transfere aura do seu saldo para um
  c=wrap(c)
  if(!c.isGroup)return c.reply('Só em grupos.')
  const args=(c.args||[]).filter(Boolean)
- const amounts=args.filter(x=>/^\\d+$/.test(x))
+ const amounts=args.filter(x=>/^\d+$/.test(x))
  const marked=await quotedMentions(c)
  if(marked.length!==1||amounts.length!==1||args.length!==2)return c.reply('Use '+c.prefix+'doaraura @membro 500.')
  const rows=await members(c)
@@ -14,5 +14,5 @@ module.exports={name:'doaraura',description:'Transfere aura do seu saldo para um
  if(!recipient)return c.reply('Membro não encontrado no grupo.')
  const result=game.transferAura(c.from,sender.id,recipient.id,Number(amounts[0]))
  if(result.error)return c.reply(result.error)
- return c.columbina.sendMessage(c.from,{text:'⚡ *TRANSFERÊNCIA DE AURA*\\n\\n'+tag(sender.id)+' enviou *'+result.amount.toLocaleString('pt-BR')+' aura* para '+tag(recipient.id)+'.\\n\\nSeu saldo: *'+result.sender.toLocaleString('pt-BR')+' aura*\\nSaldo de '+tag(recipient.id)+': *'+result.recipient.toLocaleString('pt-BR')+' aura*',mentions:[sender.id,recipient.id]},{quoted:c.info})
+ return c.columbina.sendMessage(c.from,{text:'⚡ *TRANSFERÊNCIA DE AURA*\n\n'+tag(sender.id)+' enviou *'+result.amount.toLocaleString('pt-BR')+' aura* para '+tag(recipient.id)+'.\n\nSeu saldo: *'+result.sender.toLocaleString('pt-BR')+' aura*\nSaldo de '+tag(recipient.id)+': *'+result.recipient.toLocaleString('pt-BR')+' aura*',mentions:[sender.id,recipient.id]},{quoted:c.info})
 }}
