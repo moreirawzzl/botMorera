@@ -7,7 +7,7 @@ const groups=[
  ['🐾','adotarpet meupet alimentarpet aguapet daraguapet beberpet banhopet brincarpet'],
  ['🧠','akinator adivinhepersonagem quiz termo anagrama forca charada enigma adivinhe'],
  ['🎮','velha jogodavelha blackjack truco detetive uno stop memoria cacapalavras bandeira jogar investigar pista interrogar acusar comprar dobrar separar parar aceitar cancelar correr aumentar pedir desistir'],
- ['💰','aura addaura tiraraura removeraura retiraraura daily roubaura roubaraura rankaura rankgrupos distribuiaraura distribuirAura pontos ranking saldo banco moeda'],
+ ['💰','aura addaura doaraura tiraraura removeraura retiraraura daily roubaura roubaraura rankaura rankgrupos distribuiaraura distribuirAura pontos ranking saldo banco moeda'],
  ['🛡️','ban kick expulsar mute unmute mutados calar descalar antilink antiflood promover rebaixar hidetag marcarsilencioso marcar tagall todos grupo bemvindo regras advertir botsair sair modalert'],
  ['🌦️','clima tempo temperatura'],
  ['📦','rastreio rastrear encomenda'],
