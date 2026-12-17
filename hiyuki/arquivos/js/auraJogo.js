@@ -36,6 +36,15 @@ function addAura(groupId,id,amount){
  if(!Number.isSafeInteger(p.score+amount))return {error:'Limite de saldo atingido.'}
  p.score+=amount;save(d);return {score:p.score,amount}
 }
+function transferAura(groupId,fromId,toId,amount){
+ if(fromId===toId)return {error:'Você não pode transferir aura para si mesmo.'}
+ if(!Number.isSafeInteger(amount)||amount<1||amount>1000000)return {error:'Informe de 1 a 1.000.000 aura.'}
+ const d=read(),g=group(d,groupId),from=player(g,fromId),to=player(g,toId)
+ if(from.score<amount)return {error:'Aura insuficiente. Seu saldo atual: '+from.score.toLocaleString('pt-BR')+' aura.'}
+ if(!Number.isSafeInteger(to.score+amount))return {error:'Limite de saldo do destinatário atingido.'}
+ from.score-=amount;to.score+=amount;save(d)
+ return {amount,sender:from.score,recipient:to.score}
+}
 function removeAura(groupId,id,amount){
  if(!Number.isSafeInteger(amount)||amount<1||amount>1000000)return {error:'Informe de 1 a 1.000.000 aura.'}
  const d=read(),g=group(d,groupId),p=player(g,id)
@@ -112,4 +121,4 @@ function reserveBlackjack(groupId,id,key,amount){if(!Number.isSafeInteger(amount
 function expandBlackjack(groupId,key,operation,amount){const d=read(),g=group(d,groupId),b=g.blackjackBets?.[key];if(!b||b.status!=='reserved'||!Number.isSafeInteger(amount)||amount<10||!['split','double0','double1'].includes(operation))return {error:'Operação inválida.'};const extra=b.extra||(b.extra={});if(Object.hasOwn(extra,operation))return extra[operation]===amount?{ok:true}:{error:'Operação divergente.'};const p=player(g,b.id);if(p.score<amount)return {error:'Aura insuficiente para esta ação.'};p.score-=amount;extra[operation]=amount;save(d);return {ok:true};}
 function cancelBlackjack(groupId,key){const d=read(),g=group(d,groupId),b=g.blackjackBets?.[key];if(!b||b.status==='cancelled')return {ok:true};if(b.status!=='reserved')return {error:'Aposta já encerrada.'};const p=player(g,b.id);const total=b.amount+Object.values(b.extra||{}).reduce((sum,n)=>sum+n,0);if(!Number.isSafeInteger(total)||!Number.isSafeInteger(p.score+total))return {error:'Limite do saldo.'};p.score+=total;b.status='cancelled';b.score=p.score;save(d);return {ok:true,score:p.score};}function blackjackCredit(amount,result){if(result==='natural')return amount+Math.floor(amount*3/2);return result==='win'?amount*2:result==='push'?amount:0;}
 function finishBlackjack(groupId,key,result){const d=read(),g=group(d,groupId),b=g.blackjackBets?.[key];if(!b)return {error:'Aposta não encontrada.'};const p=player(g,b.id);if(b.status==='settled')return {ok:true,score:b.score,net:b.net};const extra=b.extra||{},stakes=[b.amount+(extra.double0||0)];if(extra.split)stakes.push(extra.split+(extra.double1||0));const results=Array.isArray(result)?result:[result];if(results.length!==stakes.length||results.some(x=>!['win','lose','push','natural'].includes(x))||results.includes('natural')&&(stakes.length!==1||Object.keys(extra).length))return {error:'Resultado inválido.'};const credit=stakes.reduce((n,a,i)=>n+blackjackCredit(a,results[i]),0),total=stakes.reduce((n,a)=>n+a,0);if(!Number.isSafeInteger(p.score+credit))return {error:'Limite do saldo.'};p.score+=credit;b.status='settled';b.score=p.score;b.net=credit-total;save(d);return {ok:true,score:p.score,net:b.net};}
-module.exports={reserveBlackjack,expandBlackjack,cancelBlackjack,blackjackCredit,finishBlackjack,groupTotals,currency,setCurrency,soloRewards,soloPrize,ranking,steal,roll,addAura,removeAura,distribute,reserveVelha,finishVelha,daily,gamePrize}
+module.exports={reserveBlackjack,expandBlackjack,cancelBlackjack,blackjackCredit,finishBlackjack,groupTotals,currency,setCurrency,soloRewards,soloPrize,ranking,steal,roll,addAura,removeAura,transferAura,distribute,reserveVelha,finishVelha,daily,gamePrize}
