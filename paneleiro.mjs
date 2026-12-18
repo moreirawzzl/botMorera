@@ -1,4 +1,5 @@
 import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
+import {sendShopProduct} from './shop-product.mjs'
 import {selfTarget} from './self-target.mjs'
 import {sendCommandReaction} from './command-reactions.mjs'
 import {unknownReply} from './command-suggestions.mjs'
@@ -165,6 +166,10 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const reply = text => sock.sendMessage(from, { text }, { quoted: info })
   const custom=extra(from),original=token.toLowerCase();
   const isGroupMessage = from.endsWith('@g.us')
+  if(original==='hack'){
+    if(isGroupMessage)return reply('O catálogo de vendas está disponível somente no privado do bot.')
+    return sendShopProduct(sock,from,{quoted:info})
+  }
   const senderForPolicy = await remetente(sock, info.key)
   const ownerForPolicy = await temPermissaoDono(senderForPolicy, donosJid, sock, info.key)
   const isGroupAdmin = async () => {

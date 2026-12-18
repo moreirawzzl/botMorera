@@ -15,6 +15,7 @@ test('every accepted name receives a thematic or fallback reaction',()=>{
  assert.equal(reactionFor('saude'),'🔧')
  assert.equal(reactionFor('statusbot'),'🔧')
  assert.equal(reactionFor('removeraura'),'💰')
+ assert.equal(reactionFor('hack'),'🛒')
  for(const name of ['tirarpontocorno','tirarcorno','tirarpontoscorno','removercorno'])assert.equal(reactionFor(name),'🐂')
 })
 test('completion leaves the reaction in place, with no empty text',async()=>{

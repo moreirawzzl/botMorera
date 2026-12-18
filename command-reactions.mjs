@@ -15,6 +15,7 @@ const groups=[
  ['📋','menu ajuda comandos info perfil chamada chamadaadd chamadadel'],
  ['💬','ia feedback sugestao atendimento suporte abracar beijar cutucar'],
  ['🔎','pesquisar wiki cep ddd fipe cotacao onibus traduZir traduzir dicionario noticias'],
+ ['🛒','hack'],
  ['📥','tt tiktok instagram ig download']
 ]
 const emojiMap=new Map(groups.flatMap(([emoji,names])=>names.toLowerCase().split(' ').map(name=>[name,emoji])))
