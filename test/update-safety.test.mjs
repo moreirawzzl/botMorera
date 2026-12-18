@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {createUpdateSafety} from '../update-safety.mjs'
+import {createUpdateSafety,normalizeGitOutput} from '../update-safety.mjs'
 
 const before='a'.repeat(40),after='b'.repeat(40)
 function setup({dirty='',testError=false}={}){
@@ -34,6 +34,14 @@ function setup({dirty='',testError=false}={}){
  const safety=makeSafety()
  return {dir,configFile,stateFile,safety,makeSafety,git,get head(){return head},set head(v){head=v},get fetches(){return fetches},get resets(){return resets},get installs(){return installs},get status(){return status},set status(v){status=v}}
 }
+
+test('git status normalization preserves porcelain columns and the first path character',async t=>{
+ assert.equal(normalizeGitOutput(' M hiyuki/database/config.json\r\n'),' M hiyuki/database/config.json')
+ const x=setup({dirty:normalizeGitOutput(' M hiyuki/database/config.json\r\n')});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ const result=await x.safety.prepare()
+ assert.equal(result.updated,true)
+ assert.equal(x.head,after)
+})
 
 test('update backs up host-specific source edits and applies main without deleting them',async t=>{
  const x=setup({dirty:' M bot.mjs\n M paneleiro.mjs'});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))

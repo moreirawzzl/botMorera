@@ -3,6 +3,10 @@ import path from 'node:path'
 
 const sha = /^[a-f0-9]{40}$/i
 
+export function normalizeGitOutput(output) {
+  return String(output ?? '').trimEnd()
+}
+
 function validPending(value) {
   return value && sha.test(value.before || '') && sha.test(value.after || '') && value.before !== value.after &&
     typeof value.tested === 'boolean' && (value.configBackup === null || typeof value.configBackup === 'string') &&
