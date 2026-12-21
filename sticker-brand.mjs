@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 
-export const GROUP_URL='https://chat.whatsapp.com/EwqOuH0gVrtHhEqWAYuOKD'
+export const GROUP_URL='https://chat.whatsapp.com/I31NTIW6CtfGGkKIAsal14'
 export const SITE_URL='https://site-bot-kappa.vercel.app/'
 const DESCRIPTION='Grupo oficial: '+GROUP_URL+'\nSite: '+SITE_URL
 const SUFFIX='\n\n'+DESCRIPTION
