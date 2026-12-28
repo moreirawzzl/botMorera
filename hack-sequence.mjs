@@ -140,7 +140,7 @@ export async function handleHackSequence({ sock, info, from, args, reply, author
       return reply('✅ Sequência enviada. ' + steps.length + ' etapa(s), com intervalo de ' + store.intervalSeconds + ' segundo(s).')
     } catch (error) {
       console.error('[HACK] Falha ao enviar sequência:', error)
-      return reply('⚠️ A sequência foi interrompida na etapa ' + (steps.findIndex(step => step.position === steps[0]?.position) + 1) + ' por uma falha no envio: ' + (error.message || 'erro desconhecido') + '.')
+      return reply('⚠️ A sequência foi interrompida na etapa ' + currentPosition + ' por uma falha no envio: ' + (error.message || 'erro desconhecido') + '.')
     } finally {
       running.delete(from)
     }
