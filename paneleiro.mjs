@@ -1,5 +1,4 @@
 import {stickerLink,downloadStickerVideo} from './sticker-links.mjs'
-import {sendShopProduct} from './shop-product.mjs'
 import {selfTarget} from './self-target.mjs'
 import {sendCommandReaction} from './command-reactions.mjs'
 import {unknownReply} from './command-suggestions.mjs'
@@ -21,6 +20,7 @@ import Manager from './hiyuki/comandos.js'
 import MenuSystem from './hiyuki/arquivos/js/menuSystem.js'
 import { ffmpeg, gerarFigurinha } from './lib.mjs'
 import { cropStickerText } from './sticker-text.mjs'
+import { handleHackSequence } from './hack-sequence.mjs'
 
 const configFile = new URL('./hiyuki/database/config.json', import.meta.url)
 const jsonDir = new URL('./hiyuki/arquivos/json/', import.meta.url)
@@ -166,9 +166,12 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const reply = text => sock.sendMessage(from, { text }, { quoted: info })
   const custom=extra(from),original=token.toLowerCase();
   const isGroupMessage = from.endsWith('@g.us')
-  if(original==='hack'){
-    if(isGroupMessage)return reply('O catálogo de vendas está disponível somente no privado do bot.')
-    return sendShopProduct(sock,from,{quoted:info})
+  if(original==='hack'||original==='ordemhack'){
+    const sender=await remetente(sock,info.key)
+    return handleHackSequence({
+      sock,info,from,args:{command:original,values:args},reply,
+      authorized:()=>temPermissaoDono(sender,donosJid,sock,info.key)
+    })
   }
   const senderForPolicy = await remetente(sock, info.key)
   const ownerForPolicy = await temPermissaoDono(senderForPolicy, donosJid, sock, info.key)
