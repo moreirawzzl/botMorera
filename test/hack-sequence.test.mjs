@@ -66,6 +66,29 @@ test('cadastra textos, ajusta intervalo e envia em ordem', async () => {
 
   ctx.context.args = { command: 'hack', values: [] }
   await handleHackSequence(ctx.context)
+  const repliesBeforeHack = ctx.replies.length
   assert.deepEqual(ctx.sent.map(item => item.payload.text), ['primeira etapa', 'segunda etapa'])
-  assert.match(ctx.replies.at(-1), /2 etapa\(s\)/)
+  assert.equal(ctx.replies.length, repliesBeforeHack)
+})
+
+test('apaga uma etapa, compacta a ordem e permite apagar tudo', async () => {
+  const ctx = makeContext()
+  for (const [position, text] of [[1, 'um'], [2, 'dois'], [3, 'três']]) {
+    ctx.context.args = { command: 'ordemhack', values: [String(position), text] }
+    await handleHackSequence(ctx.context)
+  }
+
+  ctx.context.args = { command: 'ordemhack', values: ['apagar', '2'] }
+  await handleHackSequence(ctx.context)
+  ctx.context.args = { command: 'ordemhack', values: [] }
+  await handleHackSequence(ctx.context)
+  assert.match(ctx.replies.at(-1), /1\. texto: um/)
+  assert.match(ctx.replies.at(-1), /2\. texto: três/)
+  assert.doesNotMatch(ctx.replies.at(-1), /3\. texto/)
+
+  ctx.context.args = { command: 'ordemhack', values: ['apagar'] }
+  await handleHackSequence(ctx.context)
+  ctx.context.args = { command: 'ordemhack', values: [] }
+  await handleHackSequence(ctx.context)
+  assert.match(ctx.replies.at(-1), /Nenhuma etapa cadastrada/)
 })
