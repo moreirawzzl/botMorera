@@ -65,8 +65,8 @@ test('cadastra textos, ajusta intervalo e envia em ordem', async () => {
   assert.match(ctx.replies.at(-1), /2\. texto: segunda etapa/)
 
   ctx.context.args = { command: 'hack', values: [] }
-  await handleHackSequence(ctx.context)
   const repliesBeforeHack = ctx.replies.length
+  await handleHackSequence(ctx.context)
   assert.deepEqual(ctx.sent.map(item => item.payload.text), ['primeira etapa', 'segunda etapa'])
   assert.equal(ctx.replies.length, repliesBeforeHack)
 })
