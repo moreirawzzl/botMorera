@@ -70,7 +70,7 @@ export async function handleHackSequence({ sock, info, from, args, reply, author
       const listing = steps.length
         ? steps.map(step => step.position + '. ' + stepLabel(step) + (step.type === 'text' ? ': ' + step.text.replace(/\s+/g, ' ').slice(0, 100) : '')).join('\n')
         : 'Nenhuma etapa cadastrada.'
-      return reply('📋 *Sequência do .hack*\\nIntervalo: ' + store.intervalSeconds + ' segundo(s)\\n' + listing + '\\n\\nPara cadastrar: .ordemhack 1 texto ou responda a uma foto/vídeo com .ordemhack 2.')
+      return reply('📋 *Sequência do .hack*\nIntervalo: ' + store.intervalSeconds + ' segundo(s)\n' + listing + '\n\nPara cadastrar: .ordemhack 1 texto ou responda a uma foto/vídeo com .ordemhack 2.')
     }
 
     if (String(values[0]).toLowerCase() === 'segundos') {
