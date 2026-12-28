@@ -73,6 +73,25 @@ export async function handleHackSequence({ sock, info, from, args, reply, author
       return reply('📋 *Sequência do .hack*\nIntervalo: ' + store.intervalSeconds + ' segundo(s)\n' + listing + '\n\nPara cadastrar: .ordemhack 1 texto ou responda a uma foto/vídeo com .ordemhack 2.')
     }
 
+    if (String(values[0]).toLowerCase() === 'apagar') {
+      if (values.length === 1) {
+        for (const step of store.steps) removeOldMedia(step)
+        store.steps = []
+        saveStore(store)
+        return reply('🗑️ Toda a sequência do .hack foi apagada.')
+      }
+      if (values.length !== 2 || !/^\\d+$/.test(String(values[1]))) return reply('Use .ordemhack apagar ou .ordemhack apagar 2.')
+      const position = Number(values[1])
+      if (!Number.isSafeInteger(position) || position < 1) return reply('Informe o número da etapa que deseja apagar.')
+      const target = store.steps.find(step => step.position === position)
+      if (!target) return reply('Não existe uma etapa ' + position + '.')
+      removeOldMedia(target)
+      store.steps = store.steps.filter(step => step.position !== position).sort((a, b) => a.position - b.position)
+      store.steps = store.steps.map((step, index) => ({ ...step, position: index + 1 }))
+      saveStore(store)
+      return reply('🗑️ Etapa ' + position + ' apagada. As próximas etapas foram renumeradas.')
+    }
+
     if (String(values[0]).toLowerCase() === 'segundos') {
       if (values.length !== 2 || !/^\d+$/.test(String(values[1]))) return reply('Use .ordemhack segundos 5. O intervalo deve ser de 1 a 3600 segundos.')
       const seconds = Number(values[1])
@@ -128,21 +147,21 @@ export async function handleHackSequence({ sock, info, from, args, reply, author
         const step = steps[index]
         currentPosition = step.position
         if (step.type === 'text') {
-          await sock.sendMessage(from, { text: step.text }, index === 0 ? { quoted: info } : {})
+          await sock.sendMessage(from, { text: step.text })
         } else {
           if (!step.file || path.basename(step.file) !== step.file) throw Error('Arquivo de mídia inválido na etapa ' + step.position + '.')
           const bytes = fs.readFileSync(path.join(mediaDir, step.file))
           const payload = step.type === 'image'
             ? { image: bytes, mimetype: step.mimetype || 'image/jpeg', ...(step.caption ? { caption: step.caption } : {}) }
             : { video: bytes, mimetype: step.mimetype || 'video/mp4', ...(step.caption ? { caption: step.caption } : {}) }
-          await sock.sendMessage(from, payload, index === 0 ? { quoted: info } : {})
+          await sock.sendMessage(from, payload)
         }
         if (index < steps.length - 1) await sleep(store.intervalSeconds * 1000)
       }
-      return reply('✅ Sequência enviada. ' + steps.length + ' etapa(s), com intervalo de ' + store.intervalSeconds + ' segundo(s).')
+      return
     } catch (error) {
       console.error('[HACK] Falha ao enviar sequência:', error)
-      return reply('⚠️ A sequência foi interrompida na etapa ' + currentPosition + ' por uma falha no envio: ' + (error.message || 'erro desconhecido') + '.')
+      return
     } finally {
       running.delete(from)
     }
