@@ -68,13 +68,13 @@ export async function handleHackSequence({ sock, info, from, args, reply, author
     if (!values.length) {
       const steps = [...store.steps].sort((a, b) => a.position - b.position)
       const listing = steps.length
-        ? steps.map(step => step.position + '. ' + stepLabel(step) + (step.type === 'text' ? ': ' + step.text.replace(/\\s+/g, ' ').slice(0, 100) : '')).join('\\n')
+        ? steps.map(step => step.position + '. ' + stepLabel(step) + (step.type === 'text' ? ': ' + step.text.replace(/\s+/g, ' ').slice(0, 100) : '')).join('\n')
         : 'Nenhuma etapa cadastrada.'
       return reply('📋 *Sequência do .hack*\\nIntervalo: ' + store.intervalSeconds + ' segundo(s)\\n' + listing + '\\n\\nPara cadastrar: .ordemhack 1 texto ou responda a uma foto/vídeo com .ordemhack 2.')
     }
 
     if (String(values[0]).toLowerCase() === 'segundos') {
-      if (values.length !== 2 || !/^\\d+$/.test(String(values[1]))) return reply('Use .ordemhack segundos 5. O intervalo deve ser de 1 a 3600 segundos.')
+      if (values.length !== 2 || !/^\d+$/.test(String(values[1]))) return reply('Use .ordemhack segundos 5. O intervalo deve ser de 1 a 3600 segundos.')
       const seconds = Number(values[1])
       if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600) return reply('O intervalo deve ser de 1 a 3600 segundos.')
       store.intervalSeconds = seconds
@@ -122,9 +122,11 @@ export async function handleHackSequence({ sock, info, from, args, reply, author
     if (!steps.length) return reply('A sequência está vazia. Cadastre as etapas com .ordemhack primeiro.')
     if (running.has(from)) return reply('Já existe uma sequência .hack sendo enviada neste privado.')
     running.add(from)
+    let currentPosition = steps[0].position
     try {
       for (let index = 0; index < steps.length; index++) {
         const step = steps[index]
+        currentPosition = step.position
         if (step.type === 'text') {
           await sock.sendMessage(from, { text: step.text }, index === 0 ? { quoted: info } : {})
         } else {
