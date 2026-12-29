@@ -217,7 +217,11 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
     const boundJid = await boundWhatsAppJid(message, jid);
     if (getMediaMessage(message, normalizeMessageContent)) return consumeReceipt(code, jid, message, boundJid);
     try {
-      await rpc('kz_set_pending_confirmation', { p_order_code: code, p_whatsapp_jid: boundJid });
+      const pending = await rpc('kz_set_pending_confirmation', { p_order_code: code, p_whatsapp_jid: boundJid });
+      if (pending !== true) {
+        await reply(jid, 'Limite de tentativas atingido. Aguarde alguns minutos e tente novamente.', message);
+        return true;
+      }
       await reply(jid, 'Pedido ' + code + ' aguardando comprovante por até 10 minutos. Envie JPG, PNG, WEBP ou PDF (máximo 5 MB) nesta conversa.', message);
     } catch (error) {
       console.error('[KZ Store] Falha ao iniciar recebimento:', error && error.message || 'unknown');
