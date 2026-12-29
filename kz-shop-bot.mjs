@@ -33,7 +33,7 @@ function getMediaMessage(message, normalize) {
   return null;
 }
 
-export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageContent, logger = sock && sock.logger, env = process.env, fetchImpl = fetch }) {
+export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageContent, resolveWhatsAppJid, logger = sock && sock.logger, env = process.env, fetchImpl = fetch }) {
   let auth = null;
   let loginPromise = null;
   let workerTimer = null;
@@ -128,16 +128,25 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
   }
 
   async function removeReceipt(path) {
-    try { await request('/storage/v1/object/kz-receipts', { method: 'DELETE', body: { prefixes: [path] } }); }
+    try { await request('/storage/v1/object/kz-receipts', { method: 'POST', body: { prefixes: [path] } }); }
     catch { /* clean-up is retried by private bucket retention procedures */ }
+  }
+
+  async function boundWhatsAppJid(message, fallback) {
+    let resolved = fallback;
+    if (typeof resolveWhatsAppJid === 'function') {
+      try { resolved = await resolveWhatsAppJid(message) || fallback; } catch { resolved = fallback; }
+    }
+    return String(resolved || '').replace(/:\\d+@/, '@');
   }
 
   async function reply(jid, text, quoted) {
     await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined);
   }
 
-  async function consumeReceipt(code, jid, message) {
-    if (!CODE_RE.test(code) || !DIRECT_JID_RE.test(jid || '')) {
+  async function consumeReceipt(code, jid, message, boundJidInput = null) {
+    const boundJid = String(boundJidInput || await boundWhatsAppJid(message, jid)).replace(/:\\d+@/, '@');
+    if (!CODE_RE.test(code) || !DIRECT_JID_RE.test(boundJid || '')) {
       await reply(jid, 'Não foi possível processar o pedido ou o comprovante. Confira o código e tente novamente.', message);
       return true;
     }
@@ -152,7 +161,7 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
       storedPath = await uploadReceipt(file.bytes, file.mime, file.ext);
       const result = await rpc('kz_submit_receipt', {
         p_order_code: code,
-        p_whatsapp_jid: jid,
+        p_whatsapp_jid: boundJid,
         p_storage_path: storedPath,
         p_sha256: hash,
       });
@@ -168,7 +177,7 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
         await reply(jid, 'Limite de tentativas atingido. Aguarde alguns minutos e tente novamente.', message);
         return true;
       }
-      await rpc('kz_clear_pending_confirmation', { p_whatsapp_jid: jid }).catch(() => false);
+      await rpc('kz_clear_pending_confirmation', { p_whatsapp_jid: boundJid }).catch(() => false);
       if (result.status === 'em_analise') {
         await reply(jid, '✅ Comprovante recebido para o pedido ' + code + '.\n\nStatus: em análise. A equipe precisa conferir o valor no extrato bancário. A imagem, sozinha, não confirma o pagamento.', message);
       } else if (result.status === 'pago' || result.status === 'entregue') {
@@ -205,9 +214,10 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
       return true;
     }
     const code = match[1].toUpperCase();
-    if (getMediaMessage(message, normalizeMessageContent)) return consumeReceipt(code, jid, message);
+    const boundJid = await boundWhatsAppJid(message, jid);
+    if (getMediaMessage(message, normalizeMessageContent)) return consumeReceipt(code, jid, message, boundJid);
     try {
-      await rpc('kz_set_pending_confirmation', { p_order_code: code, p_whatsapp_jid: jid });
+      await rpc('kz_set_pending_confirmation', { p_order_code: code, p_whatsapp_jid: boundJid });
       await reply(jid, 'Pedido ' + code + ' aguardando comprovante por até 10 minutos. Envie JPG, PNG, WEBP ou PDF (máximo 5 MB) nesta conversa.', message);
     } catch (error) {
       console.error('[KZ Store] Falha ao iniciar recebimento:', error && error.message || 'unknown');
@@ -216,21 +226,24 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
     return true;
   }
 
-  async function hasPending(jid) {
-    if (!configured || !DIRECT_JID_RE.test(jid || '')) return false;
-    try { return Boolean(await rpc('kz_get_pending_confirmation', { p_whatsapp_jid: jid })); }
+  async function hasPending(jid, message) {
+    const boundJid = message ? await boundWhatsAppJid(message, jid) : String(jid || '').replace(/:\\d+@/, '@');
+    if (!configured || !DIRECT_JID_RE.test(boundJid || '')) return false;
+    try { return Boolean(await rpc('kz_get_pending_confirmation', { p_whatsapp_jid: boundJid })); }
     catch { return false; }
   }
 
   async function handlePendingMedia(message, content) {
     const jid = message && message.key && message.key.remoteJid;
-    if (!await hasPending(jid)) return false;
+    if (!await hasPending(jid, message)) return false;
+    const boundJid = await boundWhatsAppJid(message, jid);
+    if (!DIRECT_JID_RE.test(boundJid)) return false;
     const pendingMessage = { ...message, message: content || message.message };
     if (!getMediaMessage(pendingMessage, normalizeMessageContent)) return false;
     try {
-      const code = await rpc('kz_get_pending_confirmation', { p_whatsapp_jid: jid });
+      const code = await rpc('kz_get_pending_confirmation', { p_whatsapp_jid: boundJid });
       if (!code) return false;
-      return consumeReceipt(String(code).toUpperCase(), jid, pendingMessage);
+      return consumeReceipt(String(code).toUpperCase(), jid, pendingMessage, boundJid);
     } catch (error) {
       console.error('[KZ Store] Falha ao consultar comprovante pendente:', error && error.message || 'unknown');
       return false;
