@@ -92,7 +92,8 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
 
   const rpc = (name, args = {}) => request('/rest/v1/rpc/' + name, { body: args });
 
-  async function downloadBuffer(message) {
+  async function downloadBuffer(message, content) {
+    if (Number(content?.imageMessage?.fileLength || content?.documentMessage?.fileLength || 0) > MAX_RECEIPT_BYTES) throw new Error('receipt_too_large');
     if (typeof downloadMediaMessage !== 'function') throw new Error('Baileys downloader unavailable');
     const buffer = await downloadMediaMessage(message, 'buffer', {}, {
       logger,
@@ -128,7 +129,7 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
   }
 
   async function removeReceipt(path) {
-    try { await request('/storage/v1/object/kz-receipts', { method: 'POST', body: { prefixes: [path] } }); }
+    try { await request('/storage/v1/object/kz-receipts', { method: 'DELETE', body: { prefixes: [path] } }); }
     catch { /* clean-up is retried by private bucket retention procedures */ }
   }
 
@@ -154,7 +155,7 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
     try {
       const attachment = getMediaMessage(message, normalizeMessageContent);
       if (!attachment) return false;
-      const original = await downloadBuffer(attachment.payload);
+      const original = await downloadBuffer(attachment.payload, attachment.content);
       if (original.length > MAX_RECEIPT_BYTES) throw new Error('unsupported_receipt');
       const file = await prepareReceipt(original);
       const hash = createHash('sha256').update(original).digest('hex');
