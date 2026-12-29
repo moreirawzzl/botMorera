@@ -466,7 +466,7 @@ async function iniciar() {
   // Compatibility adapter: legacy modules still pass through the same queue.
   sock.sendMessage=(jid,content,options)=>outbox.sendMessage(jid,content,options)
   sock.relayMessage=(jid,message,options)=>outbox.relayMessage(jid,message,options)
-  sock.kzShopBot=createKzShopBot({sock,downloadMediaMessage,normalizeMessageContent:Baileys.normalizeMessageContent,logger})
+  sock.kzShopBot=createKzShopBot({sock,downloadMediaMessage,normalizeMessageContent:Baileys.normalizeMessageContent,resolveWhatsAppJid:async message=>{const ids=await idsFor(sock,message.key);return [...ids].find(id=>id.endsWith('@s.whatsapp.net'))||message.key.remoteJid;},logger})
   sock.kzShopBot.startDeliveryWorker()
   salvar()
 
@@ -629,7 +629,8 @@ async function iniciar() {
         const owner=Boolean(name)&&await privateOwner(sock,m.key)
         if(m.key.fromMe&&!owner)continue
         const activeConversation=name===''&&atendimento.hasActive(jid)
-        const pendingKzConfirmation=!name&&sock.kzShopBot?await sock.kzShopBot.hasPending(jid):false
+        const hasKzReceiptMedia=Boolean(conteudo?.imageMessage||conteudo?.documentMessage)
+        const pendingKzConfirmation=hasKzReceiptMedia&&!name&&sock.kzShopBot?await sock.kzShopBot.hasPending(jid,m):false
         if(pendingKzConfirmation&&await sock.kzShopBot.handlePendingMedia(m,conteudo))continue
         if(!owner&&!publicPrivateCommand(name)&&!activeConversation&&!pendingKzConfirmation){
           const now=Date.now(),key=jid+'/'+m.key.id
