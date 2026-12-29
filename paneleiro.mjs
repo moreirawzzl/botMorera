@@ -166,6 +166,11 @@ export async function comandoBase(sock, info, texto, limparPedidos, shortcutScop
   const reply = text => sock.sendMessage(from, { text }, { quoted: info })
   const custom=extra(from),original=token.toLowerCase();
   const isGroupMessage = from.endsWith('@g.us')
+  if(original==='confirmar'){
+    if(isGroupMessage)return reply('O comando .confirmar funciona somente no privado do bot.')
+    if(!sock.kzShopBot)return reply('O recebimento de comprovantes está indisponível. Use o suporte da página do pedido.')
+    return sock.kzShopBot.handleConfirm(info,texto)
+  }
   if(original==='hack'||original==='ordemhack'){
     const sender=await remetente(sock,info.key)
     return handleHackSequence({
