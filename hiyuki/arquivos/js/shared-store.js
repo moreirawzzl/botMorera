@@ -30,7 +30,7 @@ async function ready(){
  try{
   if(!enabled){if(mode.required)throw Error('BOT_REQUIRE_SHARED_DB está ativo, mas BOT_SHARED_DB não está habilitado; inicialização cancelada para evitar saldos locais.');console.warn('ATENÇÃO: BOT_SHARED_DB não está ativo. Esta sessão usará arquivos locais e não sincronizará os saldos.');healthState={ok:true,mode:'local',required:mode.required};return healthState;}
   if(!process.env.BOT_SUPABASE_KEY||!process.env.BOT_DB_EMAIL||!process.env.BOT_DB_PASSWORD)throw Error('Credenciais compartilhadas ausentes');
-  const rows=await request('/rest/v1/paneleiro_shared_state?id=eq.1&select=imported,revision');if(rows.length!==1||!rows[0].imported)throw Error('Banco não importado ou conta sem autorização');console.log('Supabase: banco compartilhado autorizado; revisão '+rows[0].revision);healthState={ok:true,mode:'shared',required:mode.required,revision:rows[0].revision};return healthState;
+  const state=await rpc('paneleiro_status',{});if(!state?.imported)throw Error('Banco não importado ou conta sem autorização');console.log('Supabase: banco compartilhado autorizado; revisão '+state.revision);healthState={ok:true,mode:'shared',required:mode.required,revision:state.revision};return healthState;
  }catch(error){healthState={ok:false,mode:enabled?'shared':'local',required:mode.required};throw error;}
 }
 function status(){return {...healthState}}
