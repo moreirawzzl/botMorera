@@ -157,7 +157,7 @@ export function createKzShopBot({ sock, downloadMediaMessage, normalizeMessageCo
       const original = await downloadBuffer(attachment.payload);
       if (original.length > MAX_RECEIPT_BYTES) throw new Error('unsupported_receipt');
       const file = await prepareReceipt(original);
-      const hash = createHash('sha256').update(file.bytes).digest('hex');
+      const hash = createHash('sha256').update(original).digest('hex');
       storedPath = await uploadReceipt(file.bytes, file.mime, file.ext);
       const result = await rpc('kz_submit_receipt', {
         p_order_code: code,
