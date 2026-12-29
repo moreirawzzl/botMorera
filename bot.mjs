@@ -15,6 +15,7 @@ import {createGroupParticipantsHandler} from './group-membership-events.mjs'
 import {isFreshNotify,suppressSignalKeyLogs} from './message-ingress.mjs'
 import {featureEnabled} from './feature-flags.mjs'
 import {createOutbox} from './outbox.mjs'
+import {createKzShopBot} from './kz-shop-bot.mjs'
 import {createGroupMetadataCache,connectionDecision,reconnectDelay,createHealthStore,acquireInstanceLock} from './runtime-hardening.mjs'
 import {ia,quoteId} from './ia-chat.mjs'
 import {isPermanentOwner} from './owner-policy.mjs'
@@ -465,6 +466,8 @@ async function iniciar() {
   // Compatibility adapter: legacy modules still pass through the same queue.
   sock.sendMessage=(jid,content,options)=>outbox.sendMessage(jid,content,options)
   sock.relayMessage=(jid,message,options)=>outbox.relayMessage(jid,message,options)
+  sock.kzShopBot=createKzShopBot({sock,downloadMediaMessage,normalizeMessageContent:Baileys.normalizeMessageContent,logger})
+  sock.kzShopBot.startDeliveryWorker()
   salvar()
 
   function enfileirar(chave, finishReaction) {
@@ -548,6 +551,7 @@ async function iniciar() {
     if (connection === 'close') {
       if(closed)return
       closed=true
+      sock.kzShopBot?.stop()
       clearHealthWatchdog()
       if(openedAt&&Date.now()-openedAt>=10*60*1000)reconnectFailures=0
       if (ativo === sock){ativo=undefined;panelSession=null;panelVerified=false;panelConnection='offline';panelStatus();}
@@ -625,7 +629,9 @@ async function iniciar() {
         const owner=Boolean(name)&&await privateOwner(sock,m.key)
         if(m.key.fromMe&&!owner)continue
         const activeConversation=name===''&&atendimento.hasActive(jid)
-        if(!owner&&!publicPrivateCommand(name)&&!activeConversation){
+        const pendingKzConfirmation=!name&&sock.kzShopBot?await sock.kzShopBot.hasPending(jid):false
+        if(pendingKzConfirmation&&await sock.kzShopBot.handlePendingMedia(m,conteudo))continue
+        if(!owner&&!publicPrivateCommand(name)&&!activeConversation&&!pendingKzConfirmation){
           const now=Date.now(),key=jid+'/'+m.key.id
           if(PRIVATE_NOTICE_ENABLED&&!recentes.has(key)&&now-(privateNotices.get(jid)||0)>=300000){
             recentes.add(key);if(recentes.size>4096)recentes.delete(recentes.values().next().value)
