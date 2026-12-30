@@ -80,7 +80,7 @@ export async function handleHackSequence({ sock, info, from, args, reply, author
         saveStore(store)
         return reply('🗑️ Toda a sequência do .hack foi apagada.')
       }
-      if (values.length !== 2 || !/^\\d+$/.test(String(values[1]))) return reply('Use .ordemhack apagar ou .ordemhack apagar 2.')
+      if (values.length !== 2 || !/^\d+$/.test(String(values[1]))) return reply('Use .ordemhack apagar ou .ordemhack apagar 2.')
       const position = Number(values[1])
       if (!Number.isSafeInteger(position) || position < 1) return reply('Informe o número da etapa que deseja apagar.')
       const target = store.steps.find(step => step.position === position)
