@@ -1,4 +1,20 @@
 const {media}=require('../../arquivos/js/imagemComando')
+async function downloadSound(B,audio){
+ const parts=[];let size=0
+ try{
+  for await(const chunk of await B.downloadContentFromMessage(audio,'audio')){
+   size+=chunk.length;if(size>2*1024*1024)break
+   parts.push(chunk)
+  }
+ }catch(e){
+  const status=Number(e?.output?.statusCode||e?.statusCode)
+  if([403,404,410].includes(status))throw Error('o áudio da figurinha original expirou. Peça para reenviarem a figurinha e tente de novo.')
+  throw Error('não consegui baixar o áudio da figurinha. Tente de novo.')
+ }
+ if(size>2*1024*1024)throw Error('áudio acima do limite de 2 MB.')
+ if(!size)throw Error('o áudio da figurinha veio vazio. Tente de novo.')
+ return Buffer.concat(parts,size)
+}
 module.exports={name:'take',aliases:['roubarfig'],description:'Altera pacote e autor da figurinha marcada. .take pacote | autor',async execute(c){
  const parts=(c.q||'').split('|').map(x=>x.trim())
  if(parts.length!==2||parts.some(x=>!x||x.length>80))return c.reply('Marque uma figurinha e use '+c.prefix+'take pacote | autor.')
@@ -23,13 +39,17 @@ module.exports={name:'take',aliases:['roubarfig'],description:'Altera pacote e a
   if(!Buffer.isBuffer(sticker)||!sticker.length)throw Error('WebP não retornou dados válidos.')
   if(sticker.length>1024*1024)return c.reply('Figurinha acima do limite.')
   if(sound){
-   const prepared=await B.prepareWAMessageMedia({sticker},{upload:c.columbina.waUploadToServer})
+   const upload=c.columbina.waUploadToServer
+   // Envia o áudio de novo: o link da figurinha original expira.
+   const audio=await downloadSound(B,sound.audio)
+   const prepared=await B.prepareWAMessageMedia({sticker},{upload})
+   const {audioMessage}=await B.prepareWAMessageMedia({audio,mimetype:sound.audio.mimetype||'audio/ogg; codecs=opus',seconds:sound.audio.seconds||1},{upload})
    const msg=prepared.stickerMessage
    msg.isAnimated=Boolean(sound.sticker.isAnimated)
    msg.width=sound.sticker.width||512;msg.height=sound.sticker.height||512
    msg.contextInfo={stanzaId:c.info.key.id,participant:c.info.key.fromMe?B.jidNormalizedUser(c.columbina.user.id):c.info.key.participant||c.from,remoteJid:c.from,quotedMessage:m}
-   const raw=montarCampo134(msg,sound.audio)
-   return await c.columbina.relayMessage(c.from,{__raw134:raw},{messageId:(B.generateMessageIDV2||B.generateMessageID)(c.columbina.user.id)})
+   const raw=montarCampo134(msg,audioMessage)
+   return await c.columbina.relayMessage(c.from,{stickerMessage:msg,__raw134:raw},{messageId:(B.generateMessageIDV2||B.generateMessageID)(c.columbina.user.id)})
   }
   return await c.columbina.sendMessage(c.from,{sticker},{quoted:c.info})
  }catch(e){

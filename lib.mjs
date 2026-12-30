@@ -172,12 +172,44 @@ export async function duracao(arquivo) {
   return Number.isFinite(n) ? n : 0
 }
 
+// Volume medio em dB; null quando nao foi possivel medir.
+async function volumeMedio(args) {
+  const { stderr } = await execFileP(path.join(pastaFfmpeg, 'ffmpeg'),
+    ['-hide_banner', '-nostats', ...args, '-vn', '-af', 'volumedetect', '-f', 'null', '-'],
+    { maxBuffer: 1024 * 1024 * 20 })
+  const n = parseFloat(stderr.match(/mean_volume: (-?[\d.]+) dB/)?.[1])
+  return Number.isFinite(n) ? n : null
+}
+
+// Canais em fase oposta se anulam na soma para mono e deixam a figurinha muda.
+const QUEDA_MAXIMA_DB = 10
+async function canaisSeAnulam(entrada, saida, segundos, start) {
+  try {
+    const [original, mono] = await Promise.all([
+      volumeMedio([...clipInputArgs(entrada, start), '-t', String(segundos)]),
+      volumeMedio(['-i', saida])
+    ])
+    return original !== null && mono !== null && original - mono > QUEDA_MAXIMA_DB
+  } catch (e) {
+    console.warn('[figaudio] nao foi possivel medir o volume:', e.message)
+    return false
+  }
+}
+
 // Audio em opus/ogg, com as opcoes que fazem o som tocar na figurinha
 export async function gerarAudio(entrada, saida, segundos, start = 0) {
+  await converterAudio(entrada, saida, segundos, start)
+  if (await canaisSeAnulam(entrada, saida, segundos, start)) {
+    await converterAudio(entrada, saida, segundos, start, ['-af', 'pan=mono|c0=c0'])
+  }
+}
+
+async function converterAudio(entrada, saida, segundos, start, filtro = []) {
   await ffmpeg([
     ...clipInputArgs(entrada, start),
     '-t', String(segundos),
     '-vn',
+    ...filtro,
     '-c:a', 'libopus',
     '-b:a', '32k',
     '-ar', '48000',
