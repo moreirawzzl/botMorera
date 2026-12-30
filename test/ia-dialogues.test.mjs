@@ -1,3 +1,5 @@
+// The updater runs the suite without AI_ENABLED; the bot default is off.
+process.env.AI_ENABLED='true';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
