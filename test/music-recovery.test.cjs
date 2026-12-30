@@ -33,14 +33,21 @@ test('real FFmpeg creates a nonempty 12-second MP3 sample starting at an offset'
  const probe=spawnSync('ffprobe',['-v','error','-show_entries','format=duration','-of','csv=p=0',out],{encoding:'utf8'})
  assert.ok(Math.abs(Number(probe.stdout.trim())-12)<0.2)
 })
+// Hosting panels often mount /tmp with noexec, so the fake yt-dlp cannot run there.
+function canExecuteIn(dir){
+ const probe=path.join(dir,'probe')
+ fs.writeFileSync(probe,'#!/bin/sh\nexit 0\n',{mode:0o700})
+ return spawnSync(probe).status===0
+}
 test('local mocked YouTube auth refusal produces official link and no retry',async t=>{
  if(process.platform==='win32')return t.skip('POSIX fixture')
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'yt-refused-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ if(!canExecuteIn(dir))return t.skip('temporary directory is noexec')
  const exe=path.join(dir,'yt-dlp'),log=path.join(dir,'calls'),cookie=path.join(dir,'cookies.txt')
  fs.writeFileSync(cookie,'# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tVISITOR_INFO1_LIVE\tfake\n')
  fs.writeFileSync(exe,'#!/bin/sh\nprintf "%s\\n" "$@" >> "$TEST_YT_LOG"\necho "ERROR: Sign in to confirm you’re not a bot" >&2\nexit 1\n',{mode:0o700})
- const keys=['YTDLP_PATH','YTDLP_COOKIES_FILE','TEST_YT_LOG'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));t.after(()=>{for(const k of keys)if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]})
- process.env.YTDLP_PATH=exe;process.env.YTDLP_COOKIES_FILE=cookie;process.env.TEST_YT_LOG=log
+ const keys=['YTDLP_PATH','YTDLP_COOKIES_FILE','YTDLP_COOKIES_BASE64','TEST_YT_LOG'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));t.after(()=>{for(const k of keys)if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]})
+ process.env.YTDLP_PATH=exe;process.env.YTDLP_COOKIES_FILE=cookie;delete process.env.YTDLP_COOKIES_BASE64;process.env.TEST_YT_LOG=log
  const replies=[];await yt.execute({q:'https://www.youtube.com/watch?v=abcdefghijk',from:'x',sender:'y',prefix:'.',reply:async x=>replies.push(x)})
  const calls=fs.readFileSync(log,'utf8')
  assert.equal((calls.match(/--js-runtimes/g)||[]).length,1)
@@ -50,6 +57,7 @@ test('local mocked YouTube auth refusal produces official link and no retry',asy
 test('loads YouTube cookies from a Base64 hosting secret without logging their contents',async t=>{
  if(process.platform==='win32')return t.skip('POSIX fixture')
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'yt-base64-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ if(!canExecuteIn(dir))return t.skip('temporary directory is noexec')
  const exe=path.join(dir,'yt-dlp'),log=path.join(dir,'calls')
  fs.writeFileSync(exe,'#!/bin/sh\nprintf "%s\\n" "$@" >> "$TEST_YT_LOG"\necho "ERROR: Sign in to confirm you’re not a bot" >&2\nexit 1\n',{mode:0o700})
  const cookie=Buffer.from('# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tsession-value\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tsecret-value\n').toString('base64')

@@ -23,8 +23,9 @@ async function install(){
  if(stdout)process.stdout.write(stdout)
  if(stderr)process.stderr.write(stderr)
 }
+// Somente os testes do projeto: cópias antigas em subpastas não podem barrar a atualização.
 async function runTests(){
- const {stdout,stderr}=await exec(process.execPath,['--test'],{cwd:root,env:testEnvironment(env),timeout:600000,maxBuffer:16*1024*1024,windowsHide:true})
+ const {stdout,stderr}=await exec(process.execPath,['--test','test/**/*.test.{mjs,cjs}'],{cwd:root,env:testEnvironment(env),timeout:600000,maxBuffer:16*1024*1024,windowsHide:true})
  if(stdout)process.stdout.write(stdout)
  if(stderr)process.stderr.write(stderr)
 }
