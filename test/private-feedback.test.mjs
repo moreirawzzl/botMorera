@@ -1,3 +1,5 @@
+// The host may define its own official group.
+delete process.env.BOT_OFFICIAL_GROUP_ID
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

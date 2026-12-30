@@ -1,5 +1,5 @@
 import {enabled as panelEnabled,startPanel,receive as panelReceive,workerState,sendPolicy} from './panel-agent.mjs'
-import {createUpdateSafety,normalizeGitOutput} from './update-safety.mjs'
+import {createUpdateSafety,normalizeGitOutput,testEnvironment} from './update-safety.mjs'
 import './runtime-info.mjs'
 import {spawn,execFile} from 'node:child_process'
 import {existsSync} from 'node:fs'
@@ -24,7 +24,7 @@ async function install(){
  if(stderr)process.stderr.write(stderr)
 }
 async function runTests(){
- const {stdout,stderr}=await exec(process.execPath,['--test'],{cwd:root,env,timeout:600000,maxBuffer:16*1024*1024,windowsHide:true})
+ const {stdout,stderr}=await exec(process.execPath,['--test'],{cwd:root,env:testEnvironment(env),timeout:600000,maxBuffer:16*1024*1024,windowsHide:true})
  if(stdout)process.stdout.write(stdout)
  if(stderr)process.stderr.write(stderr)
 }
@@ -75,7 +75,7 @@ function launch(){
    const result=await updateSafety.prepare()
    if(result.updated)expectedUpdateRestart=true
    reply(result)
-  }catch(e){if(e.stdout)process.stdout.write(e.stdout);if(e.stderr)process.stderr.write(e.stderr);console.error('Atualização:',e.message);reply({error:'Não foi possível atualizar com segurança. Confira o CMD (branch, alterações locais, rede, dependências ou testes). A versão anterior foi restaurada quando possível.'})}
+  }catch(e){if(e.stdout)process.stdout.write(e.stdout);if(e.stderr)process.stderr.write(e.stderr);console.error('Atualização:',e.message);reply({error:e.reason?'Não foi possível atualizar com segurança. '+e.reason+' Veja os detalhes no console.':'Não foi possível atualizar com segurança. Confira o CMD (branch, alterações locais, rede, dependências ou testes). A versão anterior foi restaurada quando possível.'})}
   finally{busy=false}
  })
  current.on('error',e=>console.error('Supervisor:',e.message))

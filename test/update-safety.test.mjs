@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {createUpdateSafety,normalizeGitOutput} from '../update-safety.mjs'
+import {createUpdateSafety,failedTests,normalizeGitOutput,testEnvironment} from '../update-safety.mjs'
 
 const before='a'.repeat(40),after='b'.repeat(40)
 function setup({dirty='',testError=false}={}){
@@ -29,7 +29,7 @@ function setup({dirty='',testError=false}={}){
   if(args[0]==='reset'){head=args[2];resets++;return ''}
   throw Error('git inesperado: '+args.join(' '))
  }
- const install=async()=>{installs++},runTests=async()=>{if(testError)throw Error('teste falhou')}
+ const install=async()=>{installs++},runTests=async()=>{if(testError)throw Object.assign(Error('teste falhou'),{stdout:'✔ certo (1ms)\n✖ quebrado (2.5ms)\n✖ failing tests:\n✖ quebrado (2.5ms)\n'})}
  const makeSafety=()=>createUpdateSafety({git,configFile,stateFile,install,runTests})
  const safety=makeSafety()
  return {dir,configFile,stateFile,safety,makeSafety,git,get head(){return head},set head(v){head=v},get fetches(){return fetches},get resets(){return resets},get installs(){return installs},get status(){return status},set status(v){status=v}}
@@ -72,6 +72,20 @@ test('failed preflight restores the prior revision and local config',async t=>{
  assert.equal(x.installs,2)
  assert.equal(fs.readFileSync(x.configFile,'utf8'),'local config\n')
  assert.equal(fs.existsSync(x.stateFile),false)
+})
+
+test('failed preflight names the stage and the broken tests',async t=>{
+ const x=setup({testError:true});t.after(()=>fs.rmSync(x.dir,{recursive:true,force:true}))
+ await assert.rejects(x.safety.prepare(),error=>{
+  assert.equal(error.reason,'Falha ao rodar os testes. Testes que falharam: quebrado. Voltei à versão anterior.')
+  assert.match(error.stdout,/quebrado/)
+  return true
+ })
+ assert.deepEqual(failedTests('ok 1 - a\nnot ok 2 - b\n'),['b'])
+})
+
+test('update tests never receive bot settings or credentials',()=>{
+ assert.deepEqual(testEnvironment({Path:'x',HOME:'/h',LC_ALL:'C',BOT_SUPABASE_KEY:'s',BOT_OFFICIAL_GROUP_ID:'1@g.us',OLLAMA_MODEL:'m',AI_ENABLED:'true'}),{Path:'x',HOME:'/h',LC_ALL:'C'})
 })
 
 test('rollback refuses to overwrite tracked edits made after update',async t=>{

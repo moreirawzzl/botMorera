@@ -7,6 +7,20 @@ export function normalizeGitOutput(output) {
   return String(output ?? '').trimEnd()
 }
 
+// The suite must not see the bot's own settings or credentials.
+const systemVariables = new Set(['PATH', 'PATHEXT', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ', 'TMP', 'TEMP', 'TMPDIR',
+  'LD_LIBRARY_PATH', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'USERPROFILE', 'USERNAME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',
+  'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS'])
+export function testEnvironment(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => systemVariables.has(name.toUpperCase()) || /^LC_/i.test(name)))
+}
+
+export function failedTests(output) {
+  const names = [...String(output ?? '').matchAll(/^\s*(?:✖|not ok \d+ -) (.+?)(?: \([\d.]+ms\))?\r?$/gm)]
+    .map(match => match[1].trim()).filter(name => name !== 'failing tests:')
+  return [...new Set(names)]
+}
+
 function validPending(value) {
   return value && sha.test(value.before || '') && sha.test(value.after || '') && value.before !== value.after &&
     typeof value.tested === 'boolean' && (value.configBackup === null || typeof value.configBackup === 'string') &&
@@ -89,7 +103,7 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
       stashSha = await git('stash', 'list', '-1', '--format=%H')
       if (!stashSha || stashSha === previousStash) throw Error('Não consegui criar backup das alterações locais de bot.mjs/paneleiro.mjs.')
     }
-    let after
+    let after, stage = 'aplicar a atualização'
     try {
       const remaining = (await git('status', '--porcelain', '--untracked-files=no')).split(/\r?\n/).filter(Boolean)
       if (remaining.some(line => line.slice(3) !== 'hiyuki/database/config.json' || line.slice(0, 3) !== ' M ')) throw Error('O backup local não deixou a árvore de trabalho limpa.')
@@ -99,7 +113,9 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
       if (!validPending(record)) throw Error('Não consegui validar o registro de rollback.')
       persist(record)
       pending = record
+      stage = 'instalar as dependências'
       await install()
+      stage = 'rodar os testes'
       await runTests()
       record.tested = true
       persist(record)
@@ -122,7 +138,11 @@ export function createUpdateSafety({ git, install, runTests, configFile, stateFi
         try { await git('stash', 'apply', stashSha) }
         catch (restoreError) { throw Error('A atualização não foi aplicada e o backup local continua no Git stash, mas não consegui restaurá-lo automaticamente: ' + restoreError.message) }
       }
-      throw Error((after ? 'Os testes ou a instalação falharam; voltei à versão anterior. ' : 'Não foi possível aplicar a atualização. ') + error.message)
+      const failed = stage === 'rodar os testes' ? failedTests(error.stdout) : []
+      const reason = 'Falha ao ' + stage + '.' + (failed.length ? ' Testes que falharam: ' + failed.slice(0, 3).join('; ') + (failed.length > 3 ? ' e mais ' + (failed.length - 3) : '') + '.' : '') +
+        (after ? ' Voltei à versão anterior.' : '')
+      throw Object.assign(Error((after ? 'Os testes ou a instalação falharam; voltei à versão anterior. ' : 'Não foi possível aplicar a atualização. ') + error.message),
+        { reason, stdout: error.stdout, stderr: error.stderr })
     }
   }
 
